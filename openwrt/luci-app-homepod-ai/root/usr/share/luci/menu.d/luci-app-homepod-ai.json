@@ -1,0 +1,28 @@
+{
+	"admin/services/homepod-ai": {
+		"title": "HomePod AI 桥接",
+		"order": 60,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-homepod-ai" ]
+		}
+	},
+	"admin/services/homepod-ai/config": {
+		"title": "基本设置",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "homepod-ai/config"
+		}
+	},
+	"admin/services/homepod-ai/status": {
+		"title": "运行状态",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "homepod-ai/status"
+		}
+	}
+}

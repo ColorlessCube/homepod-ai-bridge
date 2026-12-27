@@ -1,0 +1,4 @@
+# 与 voicekey 自己的构建设置相同：libopus 从源码静态编译
+[env]
+LIBOPUS_NO_PKG = "1"
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"

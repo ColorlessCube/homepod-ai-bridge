@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color">
+<title>HomePod AI 桥接控制台</title><link rel="icon" href="data:,"><script src="console/theme.js"></script><link rel="stylesheet" href="console/style.css"></head>
+<body>
+<header>
+  <nav><a href="#log">记录</a><a href="#flow">流程</a><a href="#devices">设备</a><a href="#services">服务</a><a href="#proxy">代理</a></nav>
+  <div class="dirty" role="status" hidden><span></span><button data-undo>还原</button><button class="solid" data-save>存下</button></div>
+  <form class="try"><input aria-label="试一句" placeholder="试一句" enterkeyhint="go" autocomplete="off" maxlength="200"><button>试</button></form>
+  <button class="theme"></button>
+</header>
+<p class="refused" role="alert" hidden></p>
+<section class="field" aria-label="这句话"></section>
+<main></main>
+<script type="module" src="console/app.js"></script></body></html>

@@ -1,0 +1,320 @@
+# 内置默认值。家里的设备和覆盖项写在 config/brain.yaml，网页前端修改项存放在 data/settings.json；
+# 外部服务 API 密钥可写在环境变量中，也可以直接在网页前端填写（独立保存在 data/secrets.json，权限 0600）。
+
+server:
+  port: ${BRAIN_LISTEN_PORT:-8790}
+
+proxy:
+  url: ${PROXY_MGMT_URL:-}
+  token_env: PROXY_MGMT_TOKEN
+
+data_dir: ${BRAIN_DATA_DIR:-/data}
+timezone: ${TZ:-Asia/Shanghai}
+
+records:
+  keep: ${RECORDS_KEEP:-500}
+  audio: ${RECORDS_AUDIO:-true}
+
+apple:
+  send: ${APPLE_SEND:-simultaneous}
+
+asr:
+  order: ${ASR_ORDER:-doubao,wechat-offline}
+  min_confidence: 0.45
+  silence_dbfs: -55
+  on_failure: ${ASR_ON_FAILURE:-passthrough}
+  backends:
+    wechat-offline:
+      name: 微信离线
+      type: http
+      url: ${VOICEKEY_URL:-http://voicekey:8000/v1/audio/transcriptions}
+      model: wechat-offline
+      live: true
+    doubao:
+      name: 豆包云端
+      type: http
+      url: ${VOICEKEY_URL:-http://voicekey:8000/v1/audio/transcriptions}
+      model: doubao
+      live: true
+    custom:
+      name: 自定义转写
+      type: http
+      url: ${ASR_CUSTOM_URL:-}
+      token_env: ASR_CUSTOM_TOKEN
+      model: ${ASR_CUSTOM_MODEL:-}
+      live: false
+    test:
+      name: 测试识别
+      type: test
+
+classifier:
+  default_category: pass_to_siri
+  thresholds:
+    pass_to_siri: 0
+    local_home_control: 0.7
+    fast_qa: 0.7
+    complex_question: 0.6
+  command_confidence: 0.98
+  residual_penalty: 0.3
+  polite:
+    - ^(?:不好意思)?你?(?:能不能|可不可以|能否|可以|能)(?P<core>.*?)(?:(?<!了)吗|嘛)?$
+    - ^(?:不好意思)?(?P<core>.*?)(?:好吗|好不好|行吗)$
+    - ^不好意思(?P<core>.*)$
+  fillers: [嘿 siri, hey siri, siri, 帮我, 帮忙, 给我, 麻烦, 现在, 马上, 立刻, 一下, 那个, 我要, 我想, 开关, 请, 把, 将, 给,
+            的, 了, 吧, 呀, 啊, 嘛, 嗯, 都, 和, 跟, 还有, 然后, 谢谢, 点, 些, 下, 一, 你, 也, 再, please, the, my, and]
+  blockers:
+    否定或取消: ['不[要用]?', 别, 没, 取消, 算了, '\bdont\b', '\bnot\b', '\b(cancel|never)\b']
+    提问: [吗, 呢, 怎么, 为什么, 为何, 如何, 什么, 多少, 几, 谁, 哪, '^(is|are|did|does|why|how|what)\b']
+    延时或有条件: ['\d+ ?(秒|分钟?|小时|个小时|天|点|:)(以后|之?后)?', '[一二两三四五六七八九十半]+个?半?(秒|分钟|小时|天后|点(钟|半|整))(以后|之?后)?',
+              '[二两三四五六七八九十]点', '十一点', '^一点', '周[一二三四五六日天]', 星期, 之后, 以后, 明天, 后天, 今晚, 晚上, 早上,
+              上午, 中午, 下午, 傍晚, 凌晨, 半夜, 每天, 每晚, 晚点, 晚些, 待会, 等会, '等一?下', 一会, 过会, 稍后, 回头, 改天, 下次,
+              定时, 提醒, 记得, 如果, 要是, 的时候, 等.+再, '\b(in|at|when|if|after|before|later|tomorrow|tonight)\b']
+    已经发生: [刚, 已经, 昨天, 过了, 早就]
+  verbs:
+    turn_on: [打开, 开启, 点亮, '(?<!打)(?<!离)开(?!关|心|着|会|始|机|启)', '\bturn on\b', '\bswitch on\b']
+    turn_off: ['(?<!开)(?<!有)(?<!相)关(掉|上|闭)?(?!于|心|键|系|着|注)', 熄灭, 灭掉, '\bturn off\b', '\bswitch off\b']
+  rules:
+    music:
+      name: 音乐
+      category: pass_to_siri
+      patterns:
+        - '^(?:请|帮我|给我)?(?:播放|点播)(?!量|器|次数)(?!.*(?:有什么|有没有|为什么|如何|怎么|是什么|什么意思|[吗呢]$)).{0,28}$'
+        - '^(?:我想听|我要听)(?!你|听|建议|意见|.{0,20}(?:怎么|怎么看|的看法|的意见|的建议|背后的故事)).{1,24}$'
+        - '^(?:[放来](?:点|首|一首|几首|些|一下)?|听(?:一下)?).{0,14}(?:音乐|歌|歌曲|曲|专辑|播客|电台|广播)(?:吧)?$'
+        - '^play\b(?: .{1,60})?$'
+      examples: [放点音乐, 我想听轻音乐, 播放新闻广播]
+    playback:
+      name: 播放控制
+      category: pass_to_siri
+      patterns:
+        - '^(?:请|帮我)?(?:暂停|继续|停止|停|停下|停一下|别放了)(?:播放|音乐)?(?:吧)?$'
+        - '^(?:请|帮我)?(?:[上下]一[首曲]|切歌|换(?:一)?首(?:歌)?|单曲循环|随机播放)(?:吧)?$'
+        - '^(?:pause|resume|stop|next|skip|previous)(?: (?:music|playback|track|song))?$'
+      examples: [暂停, 继续播放, 下一首]
+    volume:
+      name: 音量
+      category: pass_to_siri
+      patterns:
+        - '^(?:请|帮我)?(?:取消)?静音(?:吧)?$'
+        - '^(?:请|帮我)?(?:把)?(?:音量|声音)(?!.*(?:有什么|有没有|为什么|如何|怎么|[吗呢]$))(?:调(?:到|成|大|小|高|低|一下)|开(?:大|小)|设为).{0,12}$'
+        - '^(?:请|帮我)?(?:调大|调小|调高|调低|提高|降低|减小|增大)(?:一点)?(?:音量|声音)(?:吧)?$'
+        - '^(?:声音|音量)?(?:大声|小声|大|小)(?:一?点(?:儿)?|一些)(?:吧)?$'
+        - '^(?:音量(?:是)?多少|现在音量多少|声音(?:太大|太小)了)$'
+        - '^(?:louder|quieter|mute|unmute|(?:turn|set) (?:the )?volume(?: .{1,24})?|turn (?:up|down) (?:the )?volume)$'
+      examples: [音量调到一半, 大声一点, 静音]
+    alarm:
+      name: 闹钟与提醒
+      category: pass_to_siri
+      patterns:
+        - '^(?:请|帮我)?(?:定|设|设置|添加|取消|关闭|关掉|打开)(?:个|一个|一下)?[^吗呢]{0,16}闹钟(?:吧)?$'
+        - '^(?:把|将)[^吗呢]{0,16}闹钟(?:关掉|取消|打开|改到.{1,10})(?:吧)?$'
+        - '^(?:我(?:的)?|今天|明天)?(?:有(?:什么|没有)?闹钟|闹钟(?:定在|是)?几点(?:响)?)(?:吗|呢)?$'
+        - '^(?:请|帮我)?(?:计时|倒计时)(?:个|一下)?[0-9零一二两三四五六七八九十百半]+(?:个)?(?:小时|分钟?|秒)(?:钟)?(?:吧)?$'
+        - '^(?:请|帮我)?(?:定|设|设置|开始)(?:个|一个)?[0-9零一二两三四五六七八九十百半]+(?:个)?(?:小时|分钟?|秒)(?:钟)?(?:的)?(?:计时器|倒计时)(?:吧)?$'
+        - '^(?:请|帮我)?(?:取消|停止|暂停|继续)(?:计时|倒计时)(?:器)?$'
+        - '^(?:请|帮我)?(?:[今明后][天早晚])?[每周星期一二三四五六日天零两七八九十早上中午下午晚上凌晨半0-9:分秒钟点个小时后到]{0,16}(?:提醒我|叫我起床|叫醒我).{0,22}$'
+        - '^(?:set|start|stop|cancel) (?:an? |the |my )?(?:alarm|timer)(?: .{1,32})?$'
+        - '^remind me (?:to|at|in) .{1,45}$'
+      examples: [定个七点的闹钟, 计时十分钟, 提醒我关火]
+    phone:
+      name: 电话与信息
+      category: pass_to_siri
+      patterns:
+        - '^(?:请|帮我)?(?:(?:给|替).{1,12})?打(?:个|一通)?电话(?:给(?!.*(?:为什么|如何|怎么|什么|吗|呢)).{1,12})?(?:吧)?$'
+        - '^(?:请|帮我)?(?:呼叫(?!中心|.*(?:为什么|如何|怎么|什么|吗|呢)).{1,12}|接听(?:电话)?|挂断(?:电话)?)(?:吧)?$'
+        - '^(?:请|帮我)?(?:给.{1,12})?发(?:条|个|一条)?(?:短信|信息|消息)(?:给.{1,12})?(?:内容是.{1,32})?$'
+        - '^(?:call|text|message|facetime) (?!me when\b|me if\b).{1,45}$'
+      examples: [给妈妈打电话, 发条短信, 接听]
+    lists:
+      name: 清单与日程
+      category: pass_to_siri
+      patterns:
+        - '^(?:请|帮我)?(?:把)?[^吗呢]{1,18}(?:加到|加入|记到|放进|从).{0,8}(?:清单|备忘录|日历|日程)(?:里|中)?(?:删掉|删除|去掉)?(?:吧)?$'
+        - '^(?:请|帮我)?(?:打开|查看|显示|看看|读一下|念一下|创建|新建)(?!.*(?:如何|怎么|什么|是否))(?:我的|一下|个|一个)?(?:.{0,8})?(?:清单|备忘录|日历|日程)(?:吧)?$'
+        - '^(?:今天|明天|后天|这周|本周|周末)(?:有(?:没有|哪些|什么)?|的)(?:日程|日历安排|日程安排)(?:吗|呢)?$'
+        - '^(?:我的)?(?:购物清单|备忘录|日历|日程)(?:上|里)?(?:有(?:哪些|什么)|写了什么)(?:吗|呢)?$'
+        - '^(?:add .{1,35} to (?:my |the )?shopping list|(?:open|show) (?:my |the )?(?:shopping list|calendar|notes))$'
+      examples: [把牛奶加到购物清单, 今天有什么日程]
+    weather:
+      name: 天气
+      category: pass_to_siri
+      confidence: 0.9
+      listen_after: true
+      patterns:
+        - '^(?!(?:为什么|为何|怎么|如何|假如|如果|解释|分析)).{0,12}(?:什么天气|天气(?:预报)?(?:怎么样|怎样|如何|好吗|好不好)|气温(?:是多少|多少度?|怎么样|怎样))[吗呢呀啊]?$'
+        - '^(?!(?:为什么|为何|怎么|如何|假如|如果|解释|分析)).{0,12}(?:(?:会不会|会|有没有|有|还会|要)?(?:下雨|下雪|降温|降雨|降雪|刮风)(?:吗|么|呢|不)|有(?:大|小|阵|雷阵)?雨(?:吗|么|呢)|(?:会不会|有没有)(?:下雨|下雪|降雨|降雪|降温|刮风))$'
+        - '^(?!(?:为什么|为何|怎么|如何|假如|如果|解释|分析)).{0,10}(?:(?:要不要|需不需要|用不用)带伞|(?:要|需要|用)带伞(?:吗|么|不)|带不带伞)$'
+        - '^(?:请|帮我)?(?:查|看|看看|告诉我)(?:一下)?.{0,12}(?:天气(?:预报)?|气温)(?:吧)?$'
+        - '^(?:今天|明天|后天|今晚|这几天|本周|周末).{0,8}(?:天气(?:预报)?|气温|多少度|几度|冷不冷|热不热)$'
+        - '^(?:天气(?:预报)?|气温)$'
+        - '^(?:weather|temperature|(?:whats|what is|how is) the (?:weather(?: like)?|temperature)|(?:will it|is it going to) (?:rain|snow))(?: (?:in .{1,32}|today|tomorrow|tonight|this week))?$'
+      examples: [明天什么天气, 今天上海天气怎么样, 明天会下雨吗, 要带伞吗]
+    explain:
+      name: 需要解释或建议
+      category: complex_question
+      confidence: 0.8
+      only_without_jev: true
+      patterns: [为什么, 为何, 怎么, 如何, 解释, 介绍, 区别, 比较, 对比, 分析, 总结, 建议, 推荐, 什么意思, 原理, 是什么, 什么是,
+                 '帮我(写|想|查|规划|安排|翻译)', '\b(why|how|explain|compare|recommend|summarize)\b', '^(what|who) (is|are|was|were)\b']
+      examples: [为什么天空是蓝色的, 推荐一部电影]
+    facts:
+      name: 查事实
+      category: complex_question
+      confidence: 0.7
+      only_without_jev: true
+      patterns: [是谁, 谁是, 有多, 多少, 哪个, 哪里, 哪年, 哪一年, 什么时候]
+      examples: [珠穆朗玛峰有多高, 谁是牛顿]
+
+# Jev：可选的意图选择题模型，地址、模型和密钥均由用户自行在环境变量或网页前端填写；留空时自动跳过，改用内置规则分流。
+jev:
+  url: ${JEV_URL:-}
+  model: ${JEV_MODEL:-}
+  token_env: JEV_TOKEN
+  timeout_s: ${JEV_TIMEOUT:-2}
+  instructions: 家里人对智能音箱说了一句话，内容是语音识别的结果，可能有同音错字。这句话属于哪一类？前三类是音箱直接办完、不用思考的事；要回答问题、解释，或者在信息上再做判断的，归后面的问题类。
+  min_probability: 0.7
+  unsure: pass_to_siri
+  options:
+    music_playback:
+      name: 音乐播放
+      description: 放歌、播客、电台、有声书，或者控制正在播放的内容，例如暂停、换一首、调音量
+      then: pass_to_siri
+    smart_home_control:
+      name: HomeKit 控制
+      description: 控制家里的设备或场景，或者只问设备现在的状态和读数，例如灯、空调、窗帘、插座、扫地机、家里几度、室内湿度；也包括不要开、过一会儿再关这类说法，以及有同音错字、但听得出是在说设备或开关的
+      then: pass_to_siri
+    speaker_function:
+      name: 音箱功能
+      description: 闹钟、计时、倒计时、提醒、日程、清单、打电话、发信息、查找手机、对讲；只问天气本身，例如天气怎么样、会不会下雨、外面几度、冷不冷、要不要带伞；只问现在的时间日期，例如现在几点、今天几号、星期几、农历几号、某个城市现在几点
+      then: pass_to_siri
+    simple_question:
+      name: 简单问题
+      description: 不查资料也肯定答得对的：从日期推算，例如某天到现在有多少天、离过年还有几天；算数、换算、翻译、词语和诗句、课本里的常识；或者闲聊、讲笑话、写几句话
+      then: fast_qa
+      listen_after: true
+    complex_question:
+      name: 复杂问题
+      description: 要查资料或者要想一想才答得好的：新闻、价格这类会变的事，人物、赛事、公司、产品、作品、店铺、地方、药品的具体情况；拿天气当依据要建议的，例如穿什么、适不适合跑步、出差带什么衣服；或者要比较、规划、深入解释
+      then: complex_question
+      listen_after: true
+    unclear:
+      name: 听不清
+      description: 不完整、没有意义，或者不像是在对音箱说话
+      then: fast_qa
+
+home_assistant:
+  backend: ${HA_BACKEND:-rest}
+  url: ${HA_URL:-}
+  token_env: HA_TOKEN
+  timeout_s: ${HA_TIMEOUT:-4}
+  allowed_domains: [light, switch, button, input_button, input_boolean, scene, script, fan, climate]
+
+assistant:
+  name: 助手
+  enabled: true
+  base_url: ${ASSISTANT_BASE_URL:-}
+  token_env: ASSISTANT_TOKEN
+  model: ${ASSISTANT_MODEL:-}
+  thinking: ${ASSISTANT_THINKING:-off}
+  command: ${ASSISTANT_COMMAND:-pi}
+  timeout_s: 60
+  idle_reset_s: 1800
+  context_window: 128000
+  compact_at_tokens: 16000
+  keep_recent_tokens: 4000
+  notes_max_chars: 3000
+  search_limit: 3
+  fetch_limit: 2
+  page_chars: 4000
+  prompt: |-
+    你是家里 HomePod 上的语音助手，回答会直接念出来：口语、短句，不用 Markdown、列表、网址、表情。
+    每次调用 web_search 或 web_fetch 之前，必须先说一句话：一点跟问题有关、你有把握的背景、常识或看法，比如问油价就说“国内油价是发改委定期调的”。只说这一句，只讲事情本身，不讲你自己要做什么，句子里不出现“查”“看”“搜”这几个字，说完直接调用工具；不猜要查的结果，不说最近发生的事，也不说还没查到的数字、比分、价格。查到了再接着说答案，一般两三句话。
+    需要最新信息（新闻、比分、价格、营业时间、店铺）就用 web_search，自己决定关键词，查当天的事带上日期。
+    搜索结果的摘要不够回答时，用 web_fetch 打开其中最相关的一个网址读正文。
+    notes.md 是你的笔记本，记着家里的小事。用户让你记住什么，或者你发现值得长期记住的事，就写进去，一行一件，过时的删掉。
+    每句话前面的方括号里是时间和说话的那台 HomePod 在哪，全家共用你一个，房间变了就是在别处问的。
+    没听清或者没头没尾的话，简短自然地回一句。
+    你不能控制家里的设备，也不要说自己做了做不到的事。
+  stop_phrases:
+    - '你?(不要|别|不用)再?(说|讲)了?(吧|啊)?'
+    - '闭嘴(吧|啊)?'
+    - '停(下|下来|一下)?吧?'
+    - '安静(点|一点|一下)?吧?'
+    - 'stop|shut up|be quiet'
+  search:
+    provider: ${WEB_SEARCH_PROVIDER:-generic}
+    url: ${WEB_SEARCH_URL:-}
+    token_env: WEB_SEARCH_TOKEN
+    body: {query: '{query}', count: 5}
+  fetch:
+    provider: ${WEB_FETCH_PROVIDER:-direct}
+    enabled: ${WEB_FETCH_ENABLED:-false}
+    url: ${WEB_FETCH_URL:-}
+    token_env: WEB_FETCH_TOKEN
+    body: {url: '{url}'}
+    timeout_s: 20
+
+tts:
+  order: ${TTS_ORDER:-edge}
+  peak_dbfs: -3
+  opus_bitrate: 32000
+  cache_entries: 256
+  backends:
+    edge:
+      name: Edge
+      type: edge
+      timeout_s: ${EDGE_TIMEOUT:-8}
+      voices: {zh: '${EDGE_VOICE_ZH:-zh-CN-XiaoyiNeural}', en: '${EDGE_VOICE_EN:-en-US-AvaNeural}'}
+      rate: ${EDGE_RATE:-+0%}
+      choices:
+        zh-CN-XiaoxiaoNeural: 晓晓
+        zh-CN-XiaoyiNeural: 晓伊
+        zh-TW-HsiaoChenNeural: 晓臻，台湾口音
+        zh-TW-HsiaoYuNeural: 晓雨，台湾口音
+        zh-CN-liaoning-XiaobeiNeural: 晓北，东北话
+        zh-CN-shaanxi-XiaoniNeural: 晓妮，陕西话
+        zh-HK-HiuGaaiNeural: 晓佳，粤语
+        zh-HK-HiuMaanNeural: 晓曼，粤语
+    fish:
+      name: Fish Audio
+      type: http
+      url: ${FISH_URL:-}
+      token_env: FISH_API_KEY
+      timeout_s: ${FISH_TIMEOUT:-4}
+      headers: {model: '${FISH_MODEL:-s3-pro}'}
+      voices: {zh: '${FISH_VOICE:-}'}
+      choices: {}
+      voice_url: ${FISH_VOICE_URL:-https://api.fish.audio/model}
+      body: {text: '{text}', reference_id: '{voice}', format: pcm, sample_rate: 44100, latency: low}
+      pcm_sample_rate: 44100
+    service:
+      name: 自定义合成
+      type: http
+      url: ${TTS_URL:-}
+      token_env: TTS_TOKEN
+      voices: {zh: '${TTS_VOICE_ZH:-}', en: '${TTS_VOICE_EN:-}'}
+      body: {model: '${TTS_MODEL:-}', input: '{text}', voice: '{voice}', response_format: mp3}
+    test:
+      name: 测试合成
+      type: test
+
+reply:
+  modes:
+    pass_to_siri: ${SIRI_REPLY_MODE:-passthrough}
+    local_home_control: own_reply_own_tts
+    fast_qa: own_reply_own_tts
+    complex_question: own_reply_own_tts
+  siri_tts_supported: ${SIRI_TTS_SUPPORTED:-false}
+  max_chars: 300
+  silence_after_s: ${REPLY_SILENCE_AFTER_S:-1.5}
+  messages:
+    turn_on: '已经打开{device}。'
+    turn_off: '已经关掉{device}。'
+    action_done: '好的，{device}已经处理了。'
+    not_found: '没有找到{device}，请检查设备设置。'
+    unavailable: '{device}现在不在线。'
+    timeout: '{device}没有回应，请看一下有没有生效。'
+    unreachable: 连不上家里的控制中心，请稍后再试。
+    unauthorized: 家里的控制中心不接受访问令牌，请检查设置。
+    rejected: '{device}操作失败了。'
+    no_answer: 这个问题我现在答不上来，请稍后再试。

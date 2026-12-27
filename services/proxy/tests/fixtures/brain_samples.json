@@ -1,0 +1,139 @@
+{
+ "control_discard": {
+  "version": 1,
+  "request_id": "734a9c52-4d68-4f5a-ae29-f3b2e664a28d",
+  "session_id": "03e69761c3ca4e39bd10b32717e55a44",
+  "mode": "own_reply_own_tts",
+  "text": "已经打开厨房灯。",
+  "language": "zh-CN",
+  "apple_reply": "discard",
+  "audio": {
+   "id": "49e31293478a0845e0f1b3f72c8e8c83",
+   "url": "/v1/audio/49e31293478a0845e0f1b3f72c8e8c83",
+   "codec": "opus",
+   "sample_rate": 48000,
+   "channels": 1,
+   "frame_ms": 20,
+   "pre_skip": 312,
+   "duration_ms": 2240,
+   "packet_count": 4,
+   "packets_base64": [
+    "eAvkwTbsxY2MSUaY4JPEACp35AABHAAAAABBNyr4XgA=",
+    "eAfJcifhROpV8fDA1d39BFMALEJYAABCAAAAACxTmJrpAA==",
+    "eAfJecjJV8CiEiP672fzG8n4ABVBH9QAKAAAAABIVACqZwA=",
+    "eAfJecjJV8CiEiP672fzG8n4ABVBH9QALAAAAAAsU9WqZwA="
+   ]
+  },
+  "degraded": [],
+  "actions": [
+   {
+    "device": "kitchen_light",
+    "device_name": "厨房灯",
+    "action": "turn_on",
+    "entity_id": "light.kitchen",
+    "service": "light.turn_on",
+    "ok": true,
+    "reason": null
+   }
+  ]
+ },
+ "siri_use": {
+  "version": 1,
+  "request_id": "03b4e82c-b561-4742-89bc-be80b8bf5793",
+  "session_id": "a14c743d3b064772b313cfb77ca929d6",
+  "mode": "passthrough",
+  "text": null,
+  "language": null,
+  "apple_reply": "use",
+  "audio": null,
+  "degraded": [],
+  "actions": []
+ },
+ "siri_report": {
+  "version": 1,
+  "request_id": "03b4e82c-b561-4742-89bc-be80b8bf5793",
+  "session_id": "a14c743d3b064772b313cfb77ca929d6",
+  "mode": "passthrough",
+  "text": null,
+  "language": null,
+  "apple_reply": "use",
+  "audio": null,
+  "degraded": [],
+  "actions": []
+ },
+ "own_answer_discard": {
+  "version": 1,
+  "request_id": "bb97a0e5-d560-4455-bde3-b8905a31f1dd",
+  "session_id": "bb7801904cd644b2add12b5706a0e027",
+  "mode": "own_reply_own_tts",
+  "text": "今天是2026年12月23日，星期三。",
+  "language": "zh-CN",
+  "apple_reply": "discard",
+  "audio": {
+   "id": "4b17b3ae1989c72a258cfa2cb9c0029e",
+   "url": "/v1/audio/4b17b3ae1989c72a258cfa2cb9c0029e",
+   "codec": "opus",
+   "sample_rate": 48000,
+   "channels": 1,
+   "frame_ms": 20,
+   "pre_skip": 312,
+   "duration_ms": 4580,
+   "packet_count": 4,
+   "packets_base64": [
+    "eAvkwTbsxY2MSUaY4JPEACp35AABHAAAAABBNyr4XgA=",
+    "eAfJcifhROpV8fDA1d39BFMALEJYAABCAAAAACxTmJrpAA==",
+    "eAfJecjJV8CiEiP672fzG8n4ABVBH9QAKAAAAABIVACqZwA=",
+    "eAfJecjJV8CiEiP672fzG8n4ABVBH9QALAAAAAAsU9WqZwA="
+   ]
+  },
+  "degraded": [],
+  "actions": []
+ },
+ "question_use": {
+  "version": 1,
+  "request_id": "dc62fba2-4b23-4dcd-85ca-ec09df48de3a",
+  "session_id": "a81e4cec4f504b9b92d7a1ea057b6f84",
+  "mode": "passthrough",
+  "text": null,
+  "language": null,
+  "apple_reply": "use",
+  "audio": null,
+  "degraded": [
+   "connectors_failed"
+  ],
+  "actions": []
+ },
+ "_request_example": {
+  "request_id": "734a9c52-4d68-4f5a-ae29-f3b2e664a28d",
+  "language": "zh-CN",
+  "audio": {
+   "encoding": "opus",
+   "sample_rate": 16000,
+   "channels": 1,
+   "packets_base64": [
+    "SAvmW53iL8hc",
+    "SAfJecnsbmnq71A=",
+    "SAfJecjJV8A="
+   ]
+  },
+  "times": {
+   "speech_start": 1798038635840,
+   "speech_end": 1798038637340,
+   "apple_sent": 1798038637340
+  },
+  "context": {
+   "room": "示例房间"
+  }
+ },
+ "_report_example": {
+  "siri": {
+   "transcript": "播放音乐",
+   "reply_text": "好的，正在播放。"
+  },
+  "times": {
+   "apple_replied": 1798038639405,
+   "playback_start": 1798038639505,
+   "playback_end": 1798038641005
+  }
+ }
+}

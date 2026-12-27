@@ -1,0 +1,180 @@
+#!/bin/sh
+# ubus RPCD backend for luci-app-homepod-ai (all-in-one router plugin)
+
+FW_SCRIPT="/usr/libexec/homepod-ai/firewall.sh"
+RUNTIME_SCRIPT="/usr/libexec/homepod-ai/runtime.sh"
+
+json_escape() {
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/	/\\t/g' | tr '\n' ' '
+}
+
+json_escape_multiline() {
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/	/\\t/g' | awk '{printf "%s\\n", $0}'
+}
+
+uci_get() {
+	uci -q get "homepod-ai.config.$1" 2>/dev/null || echo "$2"
+}
+
+http_get() {
+	local url="$1"
+	if command -v uclient-fetch >/dev/null 2>&1; then
+		uclient-fetch -T 3 -qO- "$url" 2>/dev/null || true
+	elif command -v curl >/dev/null 2>&1; then
+		curl -fsS --max-time 3 "$url" 2>/dev/null || true
+	elif command -v wget >/dev/null 2>&1; then
+		wget -T 3 -qO- "$url" 2>/dev/null || true
+	fi
+}
+
+cmd_devices() {
+	local tmp_leases="/tmp/dhcp.leases"
+	local first=1
+	local mac ip name state likely
+	local seen_macs=""
+
+	printf '{"devices":['
+
+	if [ -r "$tmp_leases" ]; then
+		while read -r _exp l_mac l_ip l_name _cid; do
+			[ -z "$l_mac" ] && continue
+			mac="$(echo "$l_mac" | tr 'a-f' 'A-F')"
+			case " $seen_macs " in *" $mac "*) continue ;; esac
+			seen_macs="${seen_macs:+$seen_macs }$mac"
+			[ "$l_name" = "*" ] && l_name=""
+			likely="false"
+			echo "$l_name" | grep -qi "homepod" && likely="true"
+			state="dhcp"
+			ip -4 neigh show "$l_ip" 2>/dev/null | grep -qiE 'REACHABLE|STALE|DELAY' && state="online"
+			[ "$first" = "0" ] && printf ','
+			first=0
+			printf '{"mac":"%s","ip":"%s","hostname":"%s","state":"%s","likely_homepod":%s}' \
+				"$(json_escape "$mac")" "$(json_escape "$l_ip")" "$(json_escape "$l_name")" "$state" "$likely"
+		done < "$tmp_leases"
+	fi
+
+	if command -v ip >/dev/null 2>&1; then
+		ip -4 neigh show 2>/dev/null | while read -r n_ip _dev _iface _lladdr n_mac n_state _rest; do
+			[ "$_lladdr" = "lladdr" ] || continue
+			mac="$(echo "$n_mac" | tr 'a-f' 'A-F')"
+			echo "$mac" | grep -Eq '^([0-9A-F]{2}:){5}[0-9A-F]{2}$' || continue
+			case " $seen_macs " in *" $mac "*) continue ;; esac
+			seen_macs="${seen_macs:+$seen_macs }$mac"
+			[ "$first" = "0" ] && printf ','
+			first=0
+			printf '{"mac":"%s","ip":"%s","hostname":"","state":"%s","likely_homepod":false}' \
+				"$(json_escape "$mac")" "$(json_escape "$n_ip")" "$(json_escape "$(echo "$n_state" | tr 'A-Z' 'a-z')")"
+		done
+	fi
+
+	printf ']}\n'
+}
+
+cmd_status() {
+	local enabled run_mode image data_dir console_port tls_port mgmt_port proxy_mode lan_iface remote_host
+	local backend fw_running="false" docker_ok="false" engine_running="false"
+	local brain_ok="false" proxy_ok="false" dnsmasq_nft="false"
+	local macs_raw mac first=1 rules_raw="" auto_token_exists="false"
+	local redir_pkts=0 redir_bytes=0 block_pkts=0 target_host="127.0.0.1"
+
+	enabled="$(uci_get enabled 0)"
+	run_mode="$(uci_get run_mode builtin)"
+	image="$(uci_get image ghcr.io/aha-duoduoduo/homepod-ai-bridge:latest)"
+	data_dir="$(uci_get data_dir /opt/homepod-ai)"
+	console_port="$(uci_get console_port 8790)"
+	tls_port="$(uci_get proxy_tls_port 45674)"
+	mgmt_port="$(uci_get proxy_mgmt_port 8089)"
+	proxy_mode="$(uci_get proxy_mode all_443)"
+	lan_iface="$(uci_get lan_iface br-lan)"
+	remote_host="$(uci_get remote_host '')"
+	backend="$("$FW_SCRIPT" backend 2>/dev/null || echo none)"
+
+	if [ "$run_mode" = "remote" ] && [ -n "$remote_host" ]; then
+		target_host="$remote_host"
+	fi
+
+	"$RUNTIME_SCRIPT" docker_ok 2>/dev/null && docker_ok="true"
+	"$RUNTIME_SCRIPT" running 2>/dev/null && engine_running="true"
+	[ -f "${data_dir}/brain/.admin_token" ] && auto_token_exists="true"
+
+	http_get "http://${target_host}:${mgmt_port}/healthz" | grep -q '"status"' && proxy_ok="true"
+	if [ "$run_mode" = "builtin" ]; then
+		http_get "http://127.0.0.1:${console_port}/healthz" | grep -q '"status"' && brain_ok="true"
+	else
+		http_get "http://${target_host}:${console_port}/healthz" | grep -q '"status"' && brain_ok="true"
+	fi
+
+	if command -v dnsmasq >/dev/null 2>&1 && dnsmasq --version 2>/dev/null | grep -qi "nftset"; then
+		dnsmasq_nft="true"
+	fi
+
+	if [ "$backend" = "nft" ]; then
+		if nft list table inet homepod_ai >/dev/null 2>&1; then
+			fw_running="true"
+			rules_raw="$(nft list table inet homepod_ai 2>/dev/null)"
+			redir_pkts="$(printf '%s\n' "$rules_raw" | awk '/homepod-(443|siri)-(redirect|dnat)/ {for(i=1;i<=NF;i++) if($i=="packets") s+=$(i+1)} END {print s+0}')"
+			redir_bytes="$(printf '%s\n' "$rules_raw" | awk '/homepod-(443|siri)-(redirect|dnat)/ {for(i=1;i<=NF;i++) if($i=="bytes") s+=$(i+1)} END {print s+0}')"
+			block_pkts="$(printf '%s\n' "$rules_raw" | awk '/homepod-block-/ {for(i=1;i<=NF;i++) if($i=="packets") s+=$(i+1)} END {print s+0}')"
+		fi
+	elif [ "$backend" = "iptables" ]; then
+		if iptables -t nat -L HOMEPOD_AI_PRE -n >/dev/null 2>&1; then
+			fw_running="true"
+			rules_raw="$(iptables -t nat -L HOMEPOD_AI_PRE -v -n 2>/dev/null)"
+			redir_pkts="$(printf '%s\n' "$rules_raw" | awk '/(REDIRECT|DNAT)/ {s+=$1} END {print s+0}')"
+			redir_bytes="$(printf '%s\n' "$rules_raw" | awk '/(REDIRECT|DNAT)/ {s+=$2} END {print s+0}')"
+		fi
+	fi
+
+	macs_raw="$(uci -q get homepod-ai.config.mac 2>/dev/null || true)"
+	printf '{"enabled":%s,"run_mode":"%s","docker_ok":%s,"engine_running":%s,"brain_ok":%s,"proxy_ok":%s,"running":%s,"backend":"%s","image":"%s","data_dir":"%s","console_port":%s,"proxy_tls_port":%s,"proxy_mgmt_port":%s,"proxy_mode":"%s","lan_iface":"%s","remote_host":"%s","auto_token_exists":%s,"dnsmasq_nftset":%s,"redirected_packets":%s,"redirected_bytes":%s,"blocked_packets":%s,"macs":[' \
+		"$( [ "$enabled" = "1" ] && echo true || echo false )" \
+		"$(json_escape "$run_mode")" "$docker_ok" "$engine_running" "$brain_ok" "$proxy_ok" \
+		"$fw_running" "$backend" "$(json_escape "$image")" "$(json_escape "$data_dir")" \
+		"${console_port:-8790}" "${tls_port:-45674}" "${mgmt_port:-8089}" \
+		"$(json_escape "$proxy_mode")" "$(json_escape "$lan_iface")" "$(json_escape "$remote_host")" \
+		"$auto_token_exists" "$dnsmasq_nft" "$redir_pkts" "$redir_bytes" "$block_pkts"
+	for mac in $macs_raw; do
+		[ "$first" = "0" ] && printf ','
+		first=0
+		printf '"%s"' "$(json_escape "$(echo "$mac" | tr 'a-f' 'A-F')")"
+	done
+	printf '],"rules_preview":"%s"}\n' "$(json_escape_multiline "$rules_raw")"
+}
+
+cmd_logs() {
+	local out
+	out="$("$RUNTIME_SCRIPT" logs 2>&1 || true)"
+	printf '{"logs":"%s"}\n' "$(json_escape_multiline "$out")"
+}
+
+cmd_pull() {
+	local out ok="false"
+	if out="$("$RUNTIME_SCRIPT" pull 2>&1)"; then
+		ok="true"
+	fi
+	printf '{"ok":%s,"output":"%s"}\n' "$ok" "$(json_escape_multiline "$out")"
+}
+
+cmd_restart() {
+	local out ok="false"
+	if out="$(/etc/init.d/homepod-ai restart 2>&1)"; then
+		ok="true"
+	fi
+	printf '{"ok":%s,"output":"%s"}\n' "$ok" "$(json_escape_multiline "$out")"
+}
+
+case "${1:-}" in
+	list)
+		printf '{"devices":{},"status":{},"logs":{},"pull":{},"restart":{}}\n'
+		;;
+	call)
+		case "${2:-}" in
+			devices) cmd_devices ;;
+			status) cmd_status ;;
+			logs) cmd_logs ;;
+			pull) cmd_pull ;;
+			restart) cmd_restart ;;
+			*) printf '{"error":"unknown method"}\n' ;;
+		esac
+		;;
+esac

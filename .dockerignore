@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+data/
+openwrt/
+docs/
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.venv
+**/tests
+.DS_Store

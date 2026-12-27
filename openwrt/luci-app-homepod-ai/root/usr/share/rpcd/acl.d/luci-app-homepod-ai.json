@@ -1,0 +1,17 @@
+{
+	"luci-app-homepod-ai": {
+		"description": "Grant access to HomePod AI Bridge configuration, built-in runtime, and firewall status",
+		"read": {
+			"uci": [ "homepod-ai" ],
+			"ubus": {
+				"luci.homepod-ai": [ "devices", "status", "logs" ]
+			}
+		},
+		"write": {
+			"uci": [ "homepod-ai" ],
+			"ubus": {
+				"luci.homepod-ai": [ "pull", "restart" ]
+			}
+		}
+	}
+}

@@ -1,0 +1,19 @@
+[package]
+name = "asr-voicekey"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["multipart", "ws"] }
+hound = "3"
+md-5 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs"] }
+voicekey-core = { path = "../voicekey/crates/core" }
+voicekey-wtlocal = { path = "../voicekey/crates/wtlocal" }
+
+[profile.release]
+strip = true

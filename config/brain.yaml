@@ -1,0 +1,30 @@
+# 家里的设备与自定义覆盖项。其余设置（AI/Jev/TTS/Home Assistant 接口地址与密钥等）
+# 既可以在 .env 中设置，也可以启动后直接在网页前端“服务”页填写。
+
+logging:
+  level: ${LOG_LEVEL:-INFO}
+
+devices:
+  living_room_light:
+    name: 客厅灯
+    aliases: [客厅灯, 客厅的灯, 客厅灯光, living room light]
+    entity_id: ${LIVING_ROOM_LIGHT_ENTITY:-light.living_room}
+    actions:
+      turn_on:
+      turn_off:
+  bedroom_light:
+    name: 卧室灯
+    aliases: [卧室灯, 卧室的灯, 卧室灯光, bedroom light]
+    entity_id: ${BEDROOM_LIGHT_ENTITY:-light.bedroom}
+    actions:
+      turn_on:
+      turn_off:
+  # 自定义动作或场景示例：
+  # movie_scene:
+  #   name: 观影模式
+  #   aliases: [观影模式, 看电影模式]
+  #   entity_id: scene.movie
+  #   actions:
+  #     activate:
+  #       phrases: [打开, 开启, 进入, 切换到]
+  #       say: 好的，观影模式准备好了。

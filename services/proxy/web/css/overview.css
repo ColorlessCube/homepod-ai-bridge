@@ -1,0 +1,53 @@
+.page.overview { display: flex; flex-direction: column; }
+.legend { display: flex; gap: 22px; margin: 4px 0 26px; }
+.legend button { color: var(--ink); padding: 4px 0; transition: opacity .25s; }
+.legend [data-action=passthrough] { color: #85888c; }
+.legend [data-action=block] span { text-decoration: line-through; }
+.legend:has([aria-pressed=true]) button[aria-pressed=false] { opacity: .4; }
+
+/* 字号由规则条数和屏幕高度决定，条数不多时一屏放得下 */
+.names { --big: clamp(38px, min(5.6vw, (100svh - 330px) / var(--n) * .9), 104px); }
+.row { align-items: center; height: clamp(1.12 * var(--big), (100svh - 330px) / var(--n), 1.6 * var(--big)); transition: opacity .3s; }
+.row.off { opacity: .16; }
+.row .name { grid-column: 1 / 7; font-size: var(--big); line-height: 1.12; }
+.row .what { grid-column: 7 / 10; display: grid; min-width: 0; }
+.row .what span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .act { grid-column: 10 / 12; }
+.row .no { grid-column: 12; text-align: right; }
+
+/* 解锁后：先是同一种亮度，再按匹配顺序依次变灰、划掉 */
+.unsettled .name > span { color: var(--ink) !important; transition: none; }
+.unsettled .name > span::after { transform: scaleX(0) !important; transition: none; }
+.unsettled .what, .unsettled .act, .unsettled .no { opacity: 0; }
+.settling .name > span, .settling .name > span::after { transition-duration: .8s; transition-delay: calc(var(--i) * 85ms); }
+.settling .what, .settling .act, .settling .no { transition: opacity .6s calc(var(--i) * 85ms + .1s); }
+
+.recent { margin-top: auto; padding: 40px 0 36px; }
+.recent .cell { grid-column: span 3; display: grid; min-width: 0; align-content: start; transition: opacity .25s; }
+.recent .cell > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent .top { display: flex; gap: 14px; }
+.recent .state { grid-column: 1 / -1; padding: 0; }
+
+@media (hover: hover) {
+  .names:not(.unsettled, .settling):has(.row:hover) .row:not(:hover, .off) { opacity: .38; }
+  .recent:has(.cell:hover) .cell:not(:hover) { opacity: .45; }
+}
+@media (max-width: 1100px) {
+  .names { --big: clamp(38px, min(6.8vw, (100svh - 330px) / var(--n) * .9), 90px); }
+  .row .name { grid-column: 1 / 8; }
+  .row .what { grid-column: 8 / 11; }
+  .row .act { grid-column: 11 / 13; text-align: right; }
+  .row .no { display: none; }
+}
+@media (max-width: 700px) {
+  .legend { margin: 2px 0 14px; }
+  .legend button { min-height: 44px; }
+  .names { --big: clamp(30px, 10.4vw, 48px); }
+  .row { height: auto; padding-bottom: 15px; grid-template-columns: auto 1fr; column-gap: 12px; }
+  .row .name { grid-column: 1 / -1; }
+  .row .act { grid-column: 1; grid-row: 2; text-align: left; }
+  .row .what { grid-column: 2; grid-row: 2; }
+  .row .what .host { display: none; }
+  .recent { padding: 36px 0 12px; row-gap: 24px; }
+  .recent .cell { grid-column: 1 / -1; }
+}

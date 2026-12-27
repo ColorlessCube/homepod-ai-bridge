@@ -1,0 +1,76 @@
+{
+  "light.kitchen": {
+    "entity_id": "light.kitchen",
+    "state": "off",
+    "attributes": {
+      "supported_color_modes": [
+        "onoff"
+      ],
+      "color_mode": null,
+      "friendly_name": "kitchen",
+      "supported_features": 0
+    },
+    "last_changed": "2026-12-23T12:23:50.581121+00:00",
+    "last_reported": "2026-12-23T12:23:50.581121+00:00",
+    "last_updated": "2026-12-23T12:23:50.581121+00:00",
+    "context": {
+      "id": "01MAHDQ6HN6HMRVZ003XFG4VF4",
+      "parent_id": null,
+      "user_id": null
+    }
+  },
+  "light.study": {
+    "entity_id": "light.study",
+    "state": "off",
+    "attributes": {
+      "supported_color_modes": [
+        "onoff"
+      ],
+      "color_mode": null,
+      "friendly_name": "study",
+      "supported_features": 0
+    },
+    "last_changed": "2026-12-23T12:23:50.581222+00:00",
+    "last_reported": "2026-12-23T12:23:50.581222+00:00",
+    "last_updated": "2026-12-23T12:23:50.581222+00:00",
+    "context": {
+      "id": "01MAHDQ6HNP7TCQE1C180DKTY4",
+      "parent_id": null,
+      "user_id": null
+    }
+  },
+  "light.offline": {
+    "entity_id": "light.offline",
+    "state": "unavailable",
+    "attributes": {
+      "supported_color_modes": [
+        "onoff"
+      ],
+      "friendly_name": "offline",
+      "supported_features": 0
+    },
+    "last_changed": "2026-12-23T12:23:50.581286+00:00",
+    "last_reported": "2026-12-23T12:23:50.581286+00:00",
+    "last_updated": "2026-12-23T12:23:50.581286+00:00",
+    "context": {
+      "id": "01MAHDQ6HNP8MF9BBEH74GXTK2",
+      "parent_id": null,
+      "user_id": null
+    }
+  },
+  "button.pet_feeder": {
+    "entity_id": "button.pet_feeder",
+    "state": "unknown",
+    "attributes": {
+      "friendly_name": "pet_feeder"
+    },
+    "last_changed": "2026-12-23T12:23:50.535126+00:00",
+    "last_reported": "2026-12-23T12:23:50.535126+00:00",
+    "last_updated": "2026-12-23T12:23:50.535126+00:00",
+    "context": {
+      "id": "01MAHDQ6G7V647AH50YXWDM2XG",
+      "parent_id": null,
+      "user_id": null
+    }
+  }
+}

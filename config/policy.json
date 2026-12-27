@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "default": {
+    "action": "passthrough"
+  },
+  "rules": [
+    {
+      "name": "siri-ace",
+      "host": "^guzzoni(?:\\.apple\\.com|-apple-com\\.v\\.aaplimg\\.com)$",
+      "action": "intercept",
+      "tls": "boringfail",
+      "protocol": "ace"
+    },
+    {
+      "name": "apple-software-update",
+      "host": "(^|[.-])(gdmf|mesu)|(^|\\.)(updates(?:-http)?\\.cdn-apple\\.com|gg\\.apple\\.com|gs\\.apple\\.com|gsra\\.apple\\.com|appldnld\\.apple\\.com)$",
+      "action": "block"
+    }
+  ]
+}

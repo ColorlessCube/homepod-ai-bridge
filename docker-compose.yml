@@ -1,0 +1,31 @@
+# 独立 Docker 部署：一键运行单容器一体化镜像（内置代理 + 语音大脑 + 语音识别）
+# 兼容群晖 DSM Docker 24 / Compose 2.20。
+# 只需要挂载一个 ./data 目录；首次启动会自动生成默认 policy.json 与 brain.yaml。
+
+services:
+  homepod-ai:
+    build: .
+    image: homepod-ai-bridge:local
+    container_name: homepod-ai-bridge
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      # 统一网页控制台（填写所有 API 地址、密钥、设备、分流规则与代理接管）
+      - "${BRAIN_BIND:-0.0.0.0}:${BRAIN_PORT:-8790}:8790"
+      # 标准 HTTP CONNECT 代理端口（供 Mihomo / sing-box / Surge 等局域网分流工具导入流量）
+      - "${PROXY_PUBLISH_PORT:-45673}:8080"
+      # 直连 SNI TLS 端口（可选，用于透明转发或 DNS 引导）
+      - "${DIRECT_TLS_PUBLISH_PORT:-45674}:8443"
+      # 代理状态与健康检查端口
+      - "${PROXY_MGMT_BIND:-127.0.0.1}:${PROXY_MGMT_PUBLISH_PORT:-8089}:8089"
+    dns:
+      - 223.5.5.5
+      - 1.1.1.1
+    volumes:
+      - ./data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

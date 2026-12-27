@@ -1,0 +1,36 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+USE_PROCD=1
+
+RUNTIME_SCRIPT="/usr/libexec/homepod-ai/runtime.sh"
+FW_SCRIPT="/usr/libexec/homepod-ai/firewall.sh"
+
+start_service() {
+	local enabled run_mode
+	enabled="$(uci -q get homepod-ai.config.enabled || echo 0)"
+	run_mode="$(uci -q get homepod-ai.config.run_mode || echo builtin)"
+	if [ "$enabled" != "1" ]; then
+		"$FW_SCRIPT" flush
+		[ "$run_mode" = "builtin" ] && "$RUNTIME_SCRIPT" stop
+		return 0
+	fi
+	if [ "$run_mode" = "builtin" ]; then
+		"$RUNTIME_SCRIPT" start || return 1
+	fi
+	"$FW_SCRIPT" apply
+}
+
+stop_service() {
+	"$FW_SCRIPT" flush
+	"$RUNTIME_SCRIPT" stop
+}
+
+reload_service() {
+	start_service
+}
+
+service_triggers() {
+	procd_add_reload_trigger "homepod-ai" "firewall"
+}
