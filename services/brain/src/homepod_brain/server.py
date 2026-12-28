@@ -19,6 +19,7 @@ from .models import AudioClip, ReplyPlan
 from .service import Service
 from .settings import Settings
 from .stream import stream
+from .text import speakable
 from .web import BadRequest, json_error, json_reply, read_json
 
 log = logging.getLogger(__name__)
@@ -32,6 +33,7 @@ def create_app(settings: Settings) -> web.Application:
     app[_SETTINGS] = settings
     app.cleanup_ctx.append(_run_service)
     app.router.add_get("/healthz", _health)
+    app.router.add_post("/v1/ask", _ask)
     app.router.add_post("/v1/process", _process)
     app.router.add_get("/v1/stream", stream)
     app.router.add_post("/v1/requests/{request_id}", _add_news)
@@ -67,6 +69,40 @@ async def _console(request: web.Request) -> web.StreamResponse:
     if not file.is_file():
         raise web.HTTPNotFound(reason="page not found")
     return web.FileResponse(file, headers={"Cache-Control": "no-cache"})
+
+
+async def _ask(request: web.Request) -> web.Response:
+    """Siri 快捷指令主动提交文本。只做问答，不做设备分流、录音留存或语音合成。"""
+
+    def answer(text: str, status: int = 200) -> web.Response:
+        response = json_reply({"text": text}, status)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    token = secret("BRAIN_SHORTCUT_TOKEN")
+    if not token:
+        return answer("未启用快捷指令。", 503)
+    auth = request.headers.get("Authorization", "")
+    if not hmac.compare_digest(auth.encode(), f"Bearer {token}".encode()):
+        return answer("请检查快捷指令的专用令牌。", 401)
+    if request.content_type != "application/json" or (request.content_length or 0) > 16384:
+        return answer("请使用简短的 JSON 文本。", 400)
+    body = await read_json(request)
+    text = body.get("text")
+    if set(body) != {"text"} or not isinstance(text, str) or not 1 <= len(text.strip()) <= 2000:
+        return answer("请提供一段不超过两千字的问题。", 400)
+    service = request.app[admin.SERVICE]
+    if not service.assistant.ready:
+        return answer("请先在语音助手控制台完成授权。", 503)
+    try:
+        async with asyncio.timeout(45):
+            reply = await service.assistant.ask("shortcut", text.strip(), {"room": "快捷指令"})
+    except TimeoutError:
+        return answer("问答超时，请稍后再试。", 504)
+    result = speakable(reply.text, service.settings.config.reply.max_chars)
+    if reply.problem or not result:
+        return answer("助手暂时无法回答，请检查授权或模型设置。", 502)
+    return answer(result)
 
 
 async def _process(request: web.Request) -> web.Response:
@@ -112,6 +148,9 @@ async def _check_token(request: web.Request, handler: Any) -> web.StreamResponse
     """管理令牌什么都能用；上游的令牌只能用 /v1/，看不到记录，也改不了设置。"""
     server = request.app[_SETTINGS].config.server
     admin_token, api_token = secret(server.admin_token_env), secret(server.api_token_env)
+    if handler is _ask:
+        # 快捷指令只能使用独立令牌，不能复用管理令牌或访问其他 /v1 接口。
+        return await handler(request)
     if request.path.startswith("/admin/"):
         accepted = [admin_token]
     elif request.path.startswith("/v1/") and api_token:
