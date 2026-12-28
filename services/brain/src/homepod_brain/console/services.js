@@ -135,6 +135,54 @@ function secretInput(key, label = 'API 密钥') {
   </div>`);
 }
 
+// Pi 1.11 的 Codex 目录和已验证的官方 API 型号。用户仍然可以填写快照或兼容服务的型号。
+const CODEX_MODELS = [
+  'gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.2-astra', 'gpt-6.1-sol',
+  'gpt-6-astra', 'gpt-6-sol', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
+];
+const API_MODELS = [
+  ...CODEX_MODELS, 'gpt-5.5', 'gpt-5.5-pro', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-5.4-pro',
+  'gpt-5.3-codex', 'gpt-5.2', 'gpt-5.2-pro', 'gpt-5.1', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini', 'chat-latest',
+];
+
+function modelInfo(a) {
+  const oauth = a.auth_mode === 'chatgpt_oauth';
+  if (!oauth && !['https://api.openai.com/v1', 'https://api.openai.com/v1/'].includes(a.base_url)) {
+    return {models: [], hint: ''};
+  }
+  const models = oauth ? CODEX_MODELS : API_MODELS;
+  const id = (oauth ? a.oauth_model : a.model)?.replace(/-20\d\d-\d\d-\d\d$/, '') ?? '';
+  if (!models.includes(id)) return {models, hint: oauth ? '请确认账号和 Pi 支持该 Codex 模型。' : '该型号未列入已验证的 Responses 模型。'};
+  const channel = oauth ? 'ChatGPT OAuth' : 'Responses API';
+  let level = a.thinking ?? 'off';
+  if (id.startsWith('gpt-4')) return {models, hint: channel + ' · 不发送推理强度'};
+  if (id === 'chat-latest') level = 'medium';
+  if (id.endsWith('-pro') && ['off', 'low'].includes(level)) level = 'medium';
+  if (level === 'off' && (id.endsWith('-astra') || ['gpt-6.1-sol', 'gpt-6.2-sol'].includes(id))) level = 'low';
+  if (level === 'max' && !CODEX_MODELS.includes(id)) level = id === 'gpt-5.1' ? 'high' : 'xhigh';
+  const warning = id.endsWith('-pro') ? ' · Pro 响应较慢，工具调用可能超过 60 秒' : '';
+  return {models, hint: channel + ' · 实际推理强度 ' + level + warning};
+}
+
+function modelInput(a, path, value, placeholder) {
+  const {models, hint} = modelInfo(a);
+  const items = models.map(id => `<option value="${id}"></option>`).join('');
+  return `<div class="cfg-field"><input class="cfg-input" type="text" data-cfg-path="${path}" value="${esc(value ?? '')}"
+    list="assistant-models" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">
+    <datalist id="assistant-models">${items}</datalist><small class="cfg-meta" id="model-hint">${esc(hint)}</small></div>`;
+}
+
+function refreshModelInfo(a) {
+  const list = main.querySelector('#assistant-models');
+  const hint = main.querySelector('#model-hint');
+  if (!list || !hint) return;
+  const info = modelInfo(a);
+  hint.textContent = info.hint;
+  if (list.children.length !== info.models.length) {
+    list.replaceChildren(...info.models.map(id => new Option(id, id)));
+  }
+}
+
 function configForm(id) {
   const d = now.draft;
   if (id === 'assistant') {
@@ -142,11 +190,11 @@ function configForm(id) {
     const mode = a.auth_mode ?? 'api_key';
     const credentials = mode === 'chatgpt_oauth' ? [
       oauthForm(),
-      row('Codex 模型', textInput('assistant.oauth_model', a.oauth_model, '例如 gpt-6.2-sol')),
+      row('Codex 模型', modelInput(a, 'assistant.oauth_model', a.oauth_model, '例如 gpt-6.2-sol')),
     ] : [
       row('接口地址', textInput('assistant.base_url', a.base_url, '例如 https://api.openai.com/v1')),
       secretInput('ASSISTANT_TOKEN', 'API 密钥'),
-      row('模型名称', textInput('assistant.model', a.model, '例如 deepseek-chat / gpt-4o-mini')),
+      row('模型名称', modelInput(a, 'assistant.model', a.model, '例如 deepseek-chat / gpt-4o-mini')),
     ];
     return [
       row('启用', seg('helper', [['1', '启用'], ['', '关闭']], a.enabled ? '1' : '')),
@@ -292,6 +340,9 @@ main.addEventListener('input', ({ target }) => {
   if (app.page !== 'services') return;
   if (target.dataset.cfgPath) {
     setByPath(now.draft, target.dataset.cfgPath, target.value);
+    if (['assistant.model', 'assistant.oauth_model', 'assistant.base_url'].includes(target.dataset.cfgPath)) {
+      refreshModelInfo(now.draft.assistant);
+    }
     app.changed();
   } else if (target.dataset.cfgNum) {
     const val = Number(target.value);

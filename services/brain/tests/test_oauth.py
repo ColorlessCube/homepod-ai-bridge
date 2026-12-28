@@ -41,7 +41,7 @@ async def _mode(client, mode):
 
 
 @pytest.fixture
-def offline(monkeypatch):
+def offline(monkeypatch, request):
     launch = asyncio.create_subprocess_exec
     environments = []
 
@@ -51,6 +51,8 @@ def offline(monkeypatch):
             environments.append((args, env.copy()))
             if "HOMEPOD_ASSISTANT_TOKEN" not in env:
                 env["NODE_OPTIONS"] = f"--import={MOCK}"
+                if request.node.get_closest_marker("parametrize") and "codex_id" in request.node.funcargs:
+                    env["EXPECT_MODEL"] = request.node.funcargs["codex_id"]
                 if (Path(env["HOME"]) / "fail-grant").exists():
                     env["FAIL_GRANT"] = "refresh_token"
         return await launch(*args, **kwargs)
@@ -240,3 +242,22 @@ async def test_cancel_during_auth_mode_switch_retries_cleanup(console, model, mo
     await _mode(client, "api_key")
     await assistant.ask("test", "继续", {})
     assert assistant._server is not previous and not assistant._restart
+
+
+@pytest.mark.parametrize(
+    "codex_id",
+    (
+        "gpt-5.6-luna gpt-5.6-sol gpt-5.6-terra gpt-6-astra gpt-6-luna gpt-6-sol "
+        "gpt-6.1-sol gpt-6.1-terra gpt-6.2-astra gpt-6.2-sol gpt-6.3-astra"
+    ).split(),
+)
+async def test_codex_payload_high(console, monkeypatch, offline, codex_id):
+    monkeypatch.setenv("ASSISTANT_OAUTH_MODEL", codex_id)
+    monkeypatch.setenv("ASSISTANT_THINKING", "high")
+    client = await console()
+    await _mode(client, "chatgpt_oauth")
+    await _state(client, "start")
+    await _until(client, "authorized")
+    assistant = client.app[SERVICE].assistant
+    result = await asyncio.wait_for(assistant.ask("test", "你好", {}), timeout=25)
+    assert result.text == "测试成功。", result.problem

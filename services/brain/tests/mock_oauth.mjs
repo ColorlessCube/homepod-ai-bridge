@@ -62,17 +62,26 @@ globalThis.fetch = async (url, init) => {
       const bearer = headers.get('authorization');
       assert.ok(bearer.startsWith('Bearer test.'));
       assert.equal(JSON.parse(Buffer.from(bearer.split('.')[1], 'base64')).version, 2);
+      if (process.env.EXPECT_MODEL) {
+        // 新版 Codex 客户端会按运行时能力使用 zstd 压缩请求。
+        const bytes = headers.get('content-encoding') === 'zstd'
+          ? (await import('node:zlib')).zstdDecompressSync(init.body)
+          : init.body;
+        const body = JSON.parse(Buffer.from(bytes).toString('utf8'));
+        assert.equal(body.model, process.env.EXPECT_MODEL);
+        assert.equal(body.reasoning.effort, 'high');
+      }
       record('codex_response');
       const item = {id:'msg_test', type:'message', role:'assistant', content:[]};
       const text = '测试成功。';
       const part = {type:'output_text', text, annotations:[]};
       const events = [
-        {type:'response.created', response:{id:'resp_test', model:'gpt-6.2-sol'}},
+        {type:'response.created', response:{id:'resp_test', model:process.env.EXPECT_MODEL || 'gpt-6.2-sol'}},
         {type:'response.output_item.added', output_index:0, item},
         {type:'response.content_part.added', output_index:0, content_index:0, part:{...part,text:''}},
         {type:'response.output_text.delta', output_index:0, content_index:0, delta:text},
         {type:'response.output_item.done', output_index:0, item:{...item,content:[part],status:'completed'}},
-        {type:'response.completed', response:{id:'resp_test', status:'completed', model:'gpt-6.2-sol'}},
+        {type:'response.completed', response:{id:'resp_test', status:'completed', model:process.env.EXPECT_MODEL || 'gpt-6.2-sol'}},
       ];
       return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''),
         {headers:{'content-type':'text/event-stream'}});

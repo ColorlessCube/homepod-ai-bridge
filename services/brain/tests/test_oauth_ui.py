@@ -47,6 +47,16 @@ globalThis.fetch = async (url, req) => {
 await load(); draw();
 assert.match(main.innerHTML, /data-secret-key="ASSISTANT_TOKEN"/);
 assert.equal(polls, 0);
+const previous = now.draft.assistant;
+now.draft.assistant = {...previous, base_url:'https://api.openai.com/v1', thinking:'high', model:'chat-latest'};
+draw();
+assert.match(main.innerHTML, /实际推理强度 medium/);
+assert.match(main.innerHTML, /<option value="gpt-6.3-astra">/);
+now.draft.assistant.model='gpt-4o-mini'; draw();
+assert.match(main.innerHTML, /不发送推理强度/);
+now.draft.assistant.model='gpt-5.4-pro'; draw();
+assert.match(main.innerHTML, /工具调用可能超过/);
+now.draft.assistant = previous; draw();
 on.authMode('chatgpt_oauth');
 await new Promise(setImmediate);
 assert.match(main.innerHTML, /data-oauth="start"/);

@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -39,6 +40,58 @@ _PROVIDER = "homepod"
 _TOKEN_ENV = "HOMEPOD_ASSISTANT_TOKEN"
 _ABORT_S = 5
 _INTERRUPTED = "（上一个回答说到一半被打断了）"
+
+
+# 仅匹配支持文本问答和函数调用的官方模型。兼容网关可以有同名模型，不改它们的协议。
+# 空元组表示非推理模型。Pi 根据 thinkingLevelMap 把不可用的档位限制到模型支持的范围。
+_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
+_STANDARD = ("off", "low", "medium", "high", "xhigh")
+_PRO = ("medium", "high", "xhigh")
+_FULL = (*_STANDARD, "max")
+_REQUIRED = _FULL[1:]
+_OPENAI_LEVELS = {
+    "chat-latest": ("medium",),
+    "gpt-4o": (),
+    "gpt-4o-mini": (),
+    "gpt-4.1": (),
+    "gpt-4.1-mini": (),
+    "gpt-5.1": _STANDARD[:-1],
+    "gpt-5.2": _STANDARD,
+    "gpt-5.2-pro": _PRO,
+    "gpt-5.3-codex": _STANDARD,
+    "gpt-5.4": _STANDARD,
+    "gpt-5.4-mini": _STANDARD,
+    "gpt-5.4-nano": _STANDARD,
+    "gpt-5.4-pro": _PRO,
+    "gpt-5.5": _STANDARD,
+    "gpt-5.5-pro": _PRO,
+    "gpt-5.6-luna": _FULL,
+    "gpt-5.6-terra": _FULL,
+    "gpt-5.6-sol": _FULL,
+    "gpt-6-astra": _REQUIRED,
+    "gpt-6-luna": _FULL,
+    "gpt-6-sol": _FULL,
+    "gpt-6.1-sol": _REQUIRED,
+    "gpt-6.1-terra": _FULL,
+    "gpt-6.2-astra": _REQUIRED,
+    "gpt-6.2-sol": _REQUIRED,
+    "gpt-6.3-astra": _REQUIRED,
+}
+
+
+def _openai_profile(base_url: str, model: str) -> dict[str, Any] | None:
+    if base_url not in ("https://api.openai.com/v1", "https://api.openai.com/v1/"):
+        return None
+    name = re.sub(r"-20[0-9]{2}-[0-9]{2}-[0-9]{2}\Z", "", model)
+    levels = _OPENAI_LEVELS.get(name)
+    if levels is None:
+        return None
+    if not levels:
+        return {"reasoning": False}
+    mapping = {level: level if level in levels else None for level in _LEVELS}
+    if "off" in levels:
+        mapping["off"] = "none"
+    return {"reasoning": True, "thinkingLevelMap": mapping}
 
 
 @dataclass
@@ -321,6 +374,9 @@ class Assistant:
             "contextWindow": config.context_window,
             "maxTokens": 8192,
         }
+        profile = _openai_profile(config.base_url, config.model)
+        if profile is not None:
+            model.update(profile)
         if config.model.startswith("deepseek"):
             model["compat"] = {
                 "thinkingFormat": "deepseek",
@@ -339,7 +395,7 @@ class Assistant:
             "providers": {
                 _PROVIDER: {
                     "baseUrl": config.base_url,
-                    "api": "openai-completions",
+                    "api": "openai-responses" if profile is not None else "openai-completions",
                     "apiKey": f"${_TOKEN_ENV}",
                     "models": [model],
                 }
