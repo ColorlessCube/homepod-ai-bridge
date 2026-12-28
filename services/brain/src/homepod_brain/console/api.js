@@ -32,6 +32,8 @@ export const speak = async (text, changes) => (await ask('POST', 'admin/speak', 
 export const voiceName = async (source, id) => (await json('GET', `admin/voices/${source}/${encodeURIComponent(id)}`)).name;
 export const entities = () => json('GET', 'admin/entities');
 export const services = async () => (await json('GET', 'admin/services')).services;
+export const oauthStatus = () => json('GET', 'admin/assistant/oauth');
+export const oauthAction = (action) => json('POST', `admin/assistant/oauth/${action}`, {});
 
 // ---- 代理与 HomePod 桥接管理 ----
 export const proxyOverview = () => json('GET', 'admin/proxy/overview');

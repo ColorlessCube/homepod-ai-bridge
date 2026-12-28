@@ -88,6 +88,11 @@ h2{font-size:15px;color:var(--soft);font-weight:400;height:36px;display:flex;gap
 .cfg-secret{display:flex;flex-direction:column;gap:4px;width:100%}
 .cfg-meta{display:flex;align-items:center;gap:14px;font-size:13px;color:var(--soft)}
 .cfg-meta button{color:var(--ink);text-decoration:underline;font-size:13px}
+.oauth-panel{display:grid;gap:5px;padding:5px 0;overflow-wrap:anywhere}
+.oauth-panel a,.oauth-panel button{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.oauth-panel button{font-size:15px}
+.oauth-panel code{font:600 20px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.08em;user-select:all;-webkit-user-select:all}
+.oauth-panel small{color:var(--soft);font-size:13px}
 .proxy-tabs{display:flex;gap:24px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:16px}
 .proxy-tabs button{color:var(--soft);font-size:16px;padding:4px 0}
 .proxy-tabs button[aria-pressed=true]{color:var(--ink);font-weight:600;border-bottom:2px solid var(--ink)}

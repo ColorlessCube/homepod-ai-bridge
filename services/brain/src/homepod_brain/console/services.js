@@ -4,6 +4,9 @@ import { now } from './store.js';
 import { app, esc, extra, field, fmt, main, on, row, said, seg, when } from './ui.js';
 
 const ui = { list: null, id: null };
+const oauth = { state: null, version: 0, sending: false };
+const waiting = () => ['starting', 'pending', 'finishing', 'signing_out'].includes(oauth.state?.status);
+const DEVICE_PAGE = 'https://auth.openai.com/codex/device';
 const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
 const name = (s) => (s.id === 'jev' ? 'JEV' : s.name);
 
@@ -22,7 +25,93 @@ function job(s) {
 }
 const status = (s) => s.unavailable ?? (!s.in_use ? '没有在用' : s.working === null ? '还没用过' : s.working ? null : s.last_problem.problem);
 
-export async function load() { ui.list = await api.services(); }
+export async function load() {
+  // 沿用服务页的刷新周期。完成、取消或离开问答助手后不再轮询设备码。
+  const checkingLogin = waiting() && !oauth.sending;
+  if (checkingLogin) await updateOAuth();
+  ui.list = await api.services();
+  const assistant = ui.list.find((s) => s.id === 'assistant');
+  if (assistant && assistant.unavailable !== now.options.assistant.unavailable) {
+    // 自动刷新失败或恢复时同步登录提示，即使原来已授权。
+    now.options.assistant.unavailable = assistant.unavailable;
+    if (!checkingLogin && oauth.state && oauth.state.status !== 'loading') await updateOAuth();
+  }
+}
+
+export function leave() {
+  oauth.version++;
+  oauth.state = null;
+  oauth.sending = false;
+}
+
+async function updateOAuth(action) {
+  if (oauth.sending) return;
+  if (action === 'logout' && !confirm('立即移除本机保存的 ChatGPT 授权？已保存的 API Key 将保留。')) return;
+  const version = ++oauth.version;
+  if (action) {
+    oauth.sending = true;
+    app.render();
+  }
+  try {
+    const state = await (action ? api.oauthAction(action) : api.oauthStatus());
+    if (version === oauth.version) oauth.state = state;
+  } catch (e) {
+    if (version !== oauth.version) return;
+    oauth.state = { status: 'unknown' };
+    throw e;
+  } finally {
+    if (version === oauth.version && action) {
+      oauth.sending = false;
+      app.render();
+    }
+  }
+}
+
+function oauthForm() {
+  if (!oauth.state) {
+    oauth.state = { status: 'loading' };
+    updateOAuth().finally(() => { if (oauth.state) app.render(); }).catch(app.fail);
+  }
+  const s = oauth.state;
+  const button = (action, text) => `<button data-oauth="${action}"${oauth.sending ? ' disabled' : ''}>${text}</button>`;
+  let label, info = '', actions;
+  if (s.status === 'loading') {
+    label = '正在查询登录状态…';
+  } else if (s.status === 'unknown') {
+    label = '登录状态暂时不可用';
+    actions = button('refresh', '重新查询');
+  } else if (s.status === 'signing_out') {
+    label = '正在结束当前问答并退出本机授权…';
+  } else if (s.status === 'finishing') {
+    label = '已验证，正在等待当前问答结束…';
+  } else if (waiting()) {
+    label = '正在获取设备码…';
+    actions = button('cancel', '取消登录');
+    if (s.status === 'pending' && s.user_code) {
+      if (s.device_expires_at && Date.now() >= s.device_expires_at * 1000) {
+        label = '设备码已过期';
+      } else if (s.verification_uri === DEVICE_PAGE) {
+        label = '等待你完成登录';
+        const expiry = s.device_expires_at ? `，${when(s.device_expires_at * 1000)} 过期` : '';
+        info = `<div><a href="${DEVICE_PAGE}" rel="noopener noreferrer" target="_blank">打开 OpenAI 授权页</a>，输入设备码${expiry}。</div>
+          <code>${esc(s.user_code)}</code><small>请勿将设备码发给他人。</small>`;
+      } else {
+        label = '验证地址异常，请取消本次登录';
+      }
+    }
+  } else if (s.status === 'authorized' && s.authorized) {
+    label = '已授权';
+    info = '<small>访问令牌会自动刷新。</small>';
+    actions = button('logout', '退出本机授权');
+  } else {
+    label = s.status === 'expired' ? '授权已过期' : s.status === 'error' ? '授权失败' : '未登录';
+    if (s.message) info = `<small>${esc(s.message)}</small>`;
+    actions = button('start', s.authorized ? '重新授权' : '登录 ChatGPT');
+    if (s.authorized) actions += button('logout', '退出本机授权');
+  }
+  return row('ChatGPT 账号', `<div class="oauth-panel" role="status"><b>${label}</b>${info}
+    <div class="opts">${actions ?? ''}</div></div>`);
+}
 
 function textInput(path, value, placeholder = '', type = 'text') {
   return `<div class="cfg-field"><input class="cfg-input" type="${type}" data-cfg-path="${esc(path)}" value="${esc(value ?? '')}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false"></div>`;
@@ -50,11 +139,20 @@ function configForm(id) {
   const d = now.draft;
   if (id === 'assistant') {
     const a = d.assistant;
-    return [
-      row('启用', seg('helper', [['1', '启用'], ['', '关闭']], a.enabled ? '1' : '')),
+    const mode = a.auth_mode ?? 'api_key';
+    const credentials = mode === 'chatgpt_oauth' ? [
+      oauthForm(),
+      row('Codex 模型', textInput('assistant.oauth_model', a.oauth_model, '例如 gpt-6.2-sol')),
+    ] : [
       row('接口地址', textInput('assistant.base_url', a.base_url, '例如 https://api.openai.com/v1')),
       secretInput('ASSISTANT_TOKEN', 'API 密钥'),
       row('模型名称', textInput('assistant.model', a.model, '例如 deepseek-chat / gpt-4o-mini')),
+    ];
+    return [
+      row('启用', seg('helper', [['1', '启用'], ['', '关闭']], a.enabled ? '1' : '')),
+      row('授权方式', seg('auth-mode', [['api_key', 'API Key'], ['chatgpt_oauth', 'ChatGPT OAuth']], mode)),
+      mode !== (now.config.assistant.auth_mode ?? 'api_key') ? row('待保存', '<p>点上方「存下」切换授权方式。登录和退出操作立即生效。</p>') : '',
+      ...credentials,
       row('思考强度', seg('think', THINK, a.thinking)),
       row('单轮超时(秒)', numInput('assistant.timeout_s', a.timeout_s, { min: 1, max: 300 })),
       row('上下文窗口', numInput('assistant.context_window', a.context_window, { min: 4096, max: 2000000, step: 1000 })),
@@ -157,6 +255,7 @@ export function draw() {
   const shown = ui.list.filter((s) => s.in_use || ['jev', 'home_assistant', 'assistant'].includes(s.kind));
   const order = [...shown, ...ui.list.filter((s) => !shown.includes(s))];
   const one = ui.list.find((s) => s.id === ui.id) ?? shown[0] ?? ui.list[0];
+  if (one?.id !== 'assistant' || now.draft.assistant.auth_mode !== 'chatgpt_oauth') leave();
   if (!one) return;
   field.show(shown.map((s) => ({ t: name(s), id: s.id, w: s.unavailable || s.working === false ? 0 : s.working ? 1 : 0.42, note: status(s) ?? undefined, pick: () => { ui.id = s.id; app.render(); } })), { gap: 0.5, max: 104 });
   const good = one.today.filter((c) => c.ok), bad = one.today.length - good.length;
@@ -214,6 +313,17 @@ main.addEventListener('input', ({ target }) => {
 const setting = (change) => (value) => { change(value); app.render(); };
 Object.assign(on, {
   service(id) { ui.id = id; app.render(); },
+  authMode: setting((mode) => { now.draft.assistant.auth_mode = mode; }),
+  async oauth(action) {
+    if (action === 'refresh') {
+      leave();
+      app.render();
+      return;
+    }
+    if (!['start', 'cancel', 'logout'].includes(action)) return;
+    await updateOAuth(action);
+    if (app.page === 'services' && !waiting()) { await load(); if (app.page === 'services') app.render(); }
+  },
   helper: setting((yes) => { now.draft.assistant.enabled = !!yes; }),
   think: setting((level) => { now.draft.assistant.thinking = level; }),
   searchProvider: setting((p) => { now.draft.assistant.search.provider = p; }),

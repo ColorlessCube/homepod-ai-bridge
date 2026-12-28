@@ -61,7 +61,7 @@ class Brain:
             "apple_send": self._config.apple.send,
             "jev": self.jev is not None,
             "home_assistant": self._config.home_assistant.backend if self.home else None,
-            "assistant": self._config.assistant.ready,
+            "assistant": self.assistant.ready,
             "tts": self.speaker.backends,
         }
 

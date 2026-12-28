@@ -276,6 +276,8 @@ class Assistant(Section):
 
     name: str
     enabled: bool = True
+    auth_mode: Literal["api_key", "chatgpt_oauth"] = "api_key"
+    oauth_model: str = Field(default="gpt-6.2-sol", pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$")
     base_url: Url = ""
     token_env: EnvName = "ASSISTANT_TOKEN"
     model: str = ""
@@ -296,8 +298,17 @@ class Assistant(Section):
     fetch: WebFetch
 
     @property
+    def use_oauth(self) -> bool:
+        return self.auth_mode == "chatgpt_oauth"
+
+    @property
+    def api_key(self) -> str | None:
+        # 搜索和抓取工具也使用这个入口。OAuth 模式不向其他服务传递任何模型凭据。
+        return None if self.use_oauth else secret(self.token_env)
+
+    @property
     def ready(self) -> bool:
-        return self.enabled and bool(self.base_url) and bool(self.model) and bool(secret(self.token_env))
+        return self.enabled and (self.use_oauth or bool(self.base_url and self.model and self.api_key))
 
 
 class EdgeTts(Source):

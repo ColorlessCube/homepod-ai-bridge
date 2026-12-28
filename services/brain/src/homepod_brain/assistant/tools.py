@@ -45,11 +45,11 @@ class Tool:
 
 
 def _search_token(config: Assistant) -> str | None:
-    return secret(config.search.token_env) or secret(config.token_env)
+    return secret(config.search.token_env) or config.api_key
 
 
 def _fetch_token(config: Assistant) -> str | None:
-    return secret(config.fetch.token_env) or secret(config.token_env)
+    return secret(config.fetch.token_env) or config.api_key
 
 
 def search_configured(config: Assistant) -> bool:

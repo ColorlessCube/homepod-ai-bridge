@@ -212,6 +212,8 @@ home_assistant:
 assistant:
   name: 助手
   enabled: true
+  auth_mode: ${ASSISTANT_AUTH_MODE:-api_key}
+  oauth_model: ${ASSISTANT_OAUTH_MODEL:-gpt-6.2-sol}
   base_url: ${ASSISTANT_BASE_URL:-}
   token_env: ASSISTANT_TOKEN
   model: ${ASSISTANT_MODEL:-}

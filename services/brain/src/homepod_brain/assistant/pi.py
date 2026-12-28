@@ -21,7 +21,8 @@ class PiError(Exception):
 
 
 class PiProcess:
-    def __init__(self, args: list[str], env: dict[str, str], cwd: Path) -> None:
+    def __init__(self, args: list[str], env: dict[str, str], cwd: Path, *, oauth: bool = False) -> None:
+        self.oauth = oauth
         self._args, self._env, self._cwd = args, env, cwd
         self._process: asyncio.subprocess.Process | None = None
         self._reader: asyncio.Task[None] | None = None
@@ -40,11 +41,12 @@ class PiProcess:
             env=self._env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL if self.oauth else asyncio.subprocess.PIPE,
             limit=_LINE_LIMIT,
         )
         self._reader = asyncio.create_task(self._read())
-        self._stderr = asyncio.create_task(self._drain_stderr())
+        if not self.oauth:
+            self._stderr = asyncio.create_task(self._drain_stderr())
         await self.request({"type": "get_state"})  # 等它启动好
 
     async def request(self, command: dict[str, Any]) -> dict[str, Any]:
@@ -72,7 +74,8 @@ class PiProcess:
         if process.returncode is None and process.stdin:
             process.stdin.close()
             try:
-                async with asyncio.timeout(3):
+                # Pi 的 OAuth 刷新最长 15 秒，留时间让轮换后的凭据写回。
+                async with asyncio.timeout(20 if self.oauth else 3):
                     await process.wait()
             except TimeoutError:
                 process.kill()

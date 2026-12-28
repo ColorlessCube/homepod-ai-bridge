@@ -13,6 +13,7 @@ from aiohttp import web
 
 from . import secrets as secret_store
 from . import upstream
+from .assistant.oauth import ChatGPTAuth
 from .assistant.tools import fetch_configured, search_configured
 from .audio import OPUS_RATE, AudioError, to_pcm, to_wav
 from .config import APPLE_SEND_UNAVAILABLE, Config, HttpTts, secret
@@ -36,13 +37,14 @@ _PROXY_TIMEOUT = aiohttp.ClientTimeout(total=8)
 
 @routes.get("/admin/settings")
 async def _settings(request: web.Request) -> web.Response:
-    settings = request.app[SERVICE].settings
+    service = request.app[SERVICE]
+    settings = service.settings
     return json_reply(
         {
             "config": settings.config.model_dump(mode="json"),
             "defaults": settings.defaults.model_dump(mode="json"),
             "changes": settings.changes,
-            "options": _options(settings.config),
+            "options": _options(settings.config, service.assistant.oauth),
             "secrets": secret_store.status(),
         }
     )
@@ -66,6 +68,29 @@ async def _change_secrets(request: web.Request) -> web.Response:
         event(log, logging.ERROR, "secrets_not_saved", error=exc.strerror)
         return json_error(500, "not_saved", "没有改动：密钥存不下来，检查 data 目录能不能写")
     return await _settings(request)
+
+
+def _oauth_reply(data: dict[str, Any]) -> web.Response:
+    response = json_reply(data)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@routes.get("/admin/assistant/oauth")
+async def _oauth_status(request: web.Request) -> web.Response:
+    return _oauth_reply(request.app[SERVICE].assistant.oauth.status())
+
+
+@routes.post("/admin/assistant/oauth/{action:start|cancel|logout}")
+async def _oauth_action(request: web.Request) -> web.Response:
+    if await read_json(request):
+        raise BadRequest("设备码登录无需提交密钥或其他参数")
+    assistant = request.app[SERVICE].assistant
+    try:
+        data = await assistant.oauth.action(request.match_info["action"], assistant.config.command)
+    except OSError:
+        return json_error(500, "oauth_storage", "无法更新本机授权，请检查数据目录的读写权限")
+    return _oauth_reply(data)
 
 
 @routes.post("/admin/try")
@@ -194,11 +219,12 @@ async def _services(request: web.Request) -> web.Response:
     ]
     search_prob = None if search_configured(config.assistant) else _search_problem(config)
     fetch_prob = None if fetch_configured(config.assistant) else _fetch_problem(config)
+    assistant_prob = _assistant_problem(config, service.assistant.oauth)
     for key, name, problem in (
         ("jev", "Jev", _jev_problem(config)),
-        ("assistant", config.assistant.name, _assistant_problem(config)),
-        ("assistant.web_search", "联网搜索", _assistant_problem(config) or search_prob),
-        ("assistant.web_fetch", "读网页", _assistant_problem(config) or fetch_prob),
+        ("assistant", config.assistant.name, assistant_prob),
+        ("assistant.web_search", "联网搜索", assistant_prob or search_prob),
+        ("assistant.web_fetch", "读网页", assistant_prob or fetch_prob),
         ("home_assistant", "Home Assistant", _home_problem(config)),
     ):
         items.append((key, key.split(".")[0], name, problem is None, problem, None))
@@ -388,7 +414,7 @@ def _siri(entry: Entry) -> dict[str, Any]:
     return entry.siri or entry.request.get("siri") or {}
 
 
-def _options(config: Config) -> dict[str, Any]:
+def _options(config: Config, oauth: ChatGPTAuth) -> dict[str, Any]:
     def sources(items: dict[str, Any]) -> list[dict[str, Any]]:
         return [
             {
@@ -405,7 +431,7 @@ def _options(config: Config) -> dict[str, Any]:
     return {
         "asr": sources(config.asr.backends),
         "tts": sources(config.tts.backends),
-        "assistant": {"unavailable": _assistant_problem(config)},
+        "assistant": {"unavailable": _assistant_problem(config, oauth)},
         "jev": {"unavailable": _jev_problem(config)},
         "home_assistant": {"unavailable": _home_problem(config)},
         "proxy": {"configured": bool(config.proxy.url)},
@@ -425,10 +451,14 @@ def _missing_token(item: Any) -> str | None:
     return token if token and not secret(token) else None
 
 
-def _assistant_problem(config: Config) -> str | None:
+def _assistant_problem(config: Config, oauth: ChatGPTAuth) -> str | None:
     assistant = config.assistant
     if not assistant.enabled:
         return "已关闭"
+    if assistant.use_oauth:
+        if not oauth.authorized:
+            return "请登录 ChatGPT"
+        return "请检查 ChatGPT 授权" if oauth.refresh_failed else None
     if not assistant.base_url:
         return "没有设置地址"
     if not assistant.model:
@@ -440,7 +470,7 @@ def _search_problem(config: Config) -> str | None:
     s = config.assistant.search
     if not s.url:
         return "没有设置地址"
-    if s.provider in ("tavily", "brave") and not (secret(s.token_env) or secret(config.assistant.token_env)):
+    if s.provider in ("tavily", "brave") and not (secret(s.token_env) or config.assistant.api_key):
         return f"没有设置 {s.token_env}"
     return None
 

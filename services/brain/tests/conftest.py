@@ -44,6 +44,8 @@ def demo_env(monkeypatch, tmp_path):
         "JEV_URL": "",
         "JEV_TOKEN": "",
         "JEV_MODEL": "jev-test",
+        "ASSISTANT_AUTH_MODE": "api_key",
+        "ASSISTANT_OAUTH_MODEL": "gpt-6.2-sol",
         "ASSISTANT_BASE_URL": "",
         "ASSISTANT_TOKEN": "",
         "ASSISTANT_MODEL": "test-model",
