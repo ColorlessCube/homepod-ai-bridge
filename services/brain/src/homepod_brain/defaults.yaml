@@ -277,6 +277,59 @@ tts:
         zh-CN-shaanxi-XiaoniNeural: 晓妮，陕西话
         zh-HK-HiuGaaiNeural: 晓佳，粤语
         zh-HK-HiuMaanNeural: 晓曼，粤语
+    openai:
+      name: OpenAI Realtime
+      type: openai
+      model: gpt-realtime-2.1-mini
+      timeout_s: 10
+      voices: {zh: marin, en: marin}
+      choices:
+        marin: Marin
+        cedar: Cedar
+        alloy: Alloy
+        ash: Ash
+        ballad: Ballad
+        coral: Coral
+        echo: Echo
+        sage: Sage
+        shimmer: Shimmer
+        verse: Verse
+    google:
+      name: Google Cloud Chirp 3 HD
+      type: google
+      timeout_s: 10
+      voices: {zh: cmn-CN-Chirp3-HD-Aoede, en: en-US-Chirp3-HD-Aoede}
+      choices:
+        cmn-CN-Chirp3-HD-Achernar: Achernar（女声）
+        cmn-CN-Chirp3-HD-Achird: Achird（男声）
+        cmn-CN-Chirp3-HD-Algenib: Algenib（男声）
+        cmn-CN-Chirp3-HD-Algieba: Algieba（男声）
+        cmn-CN-Chirp3-HD-Alnilam: Alnilam（男声）
+        cmn-CN-Chirp3-HD-Aoede: Aoede（女声）
+        cmn-CN-Chirp3-HD-Autonoe: Autonoe（女声）
+        cmn-CN-Chirp3-HD-Callirrhoe: Callirrhoe（女声）
+        cmn-CN-Chirp3-HD-Charon: Charon（男声）
+        cmn-CN-Chirp3-HD-Despina: Despina（女声）
+        cmn-CN-Chirp3-HD-Enceladus: Enceladus（男声）
+        cmn-CN-Chirp3-HD-Erinome: Erinome（女声）
+        cmn-CN-Chirp3-HD-Fenrir: Fenrir（男声）
+        cmn-CN-Chirp3-HD-Gacrux: Gacrux（女声）
+        cmn-CN-Chirp3-HD-Iapetus: Iapetus（男声）
+        cmn-CN-Chirp3-HD-Kore: Kore（女声）
+        cmn-CN-Chirp3-HD-Laomedeia: Laomedeia（女声）
+        cmn-CN-Chirp3-HD-Leda: Leda（女声）
+        cmn-CN-Chirp3-HD-Orus: Orus（男声）
+        cmn-CN-Chirp3-HD-Puck: Puck（男声）
+        cmn-CN-Chirp3-HD-Pulcherrima: Pulcherrima（女声）
+        cmn-CN-Chirp3-HD-Rasalgethi: Rasalgethi（男声）
+        cmn-CN-Chirp3-HD-Sadachbia: Sadachbia（男声）
+        cmn-CN-Chirp3-HD-Sadaltager: Sadaltager（男声）
+        cmn-CN-Chirp3-HD-Schedar: Schedar（男声）
+        cmn-CN-Chirp3-HD-Sulafat: Sulafat（女声）
+        cmn-CN-Chirp3-HD-Umbriel: Umbriel（男声）
+        cmn-CN-Chirp3-HD-Vindemiatrix: Vindemiatrix（女声）
+        cmn-CN-Chirp3-HD-Zephyr: Zephyr（女声）
+        cmn-CN-Chirp3-HD-Zubenelgenubi: Zubenelgenubi（男声）
     fish:
       name: Fish Audio
       type: http

@@ -1,7 +1,7 @@
 // 服务：查看各项外部服务状态，并直接在网页前端填写与修改所有 API 地址、密钥、模型、提示词与参数。
 import * as api from './api.js';
 import { now } from './store.js';
-import { app, esc, extra, field, fmt, main, on, row, said, seg, when } from './ui.js';
+import { app, esc, extra, field, fmt, main, on, previewButtons, row, said, seg, voicePickers, when } from './ui.js';
 
 const ui = { list: null, id: null };
 const oauth = { state: null, version: 0, sending: false };
@@ -10,7 +10,7 @@ const DEVICE_PAGE = 'https://auth.openai.com/codex/device';
 const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
 const name = (s) => (s.id === 'jev' ? 'JEV' : s.name);
 
-const THINK = [['off', '不思考'], ['low', '低'], ['high', '高'], ['max', '最高']];
+const THINK = [['off', '不思考'], ['low', '低'], ['medium', '中'], ['high', '高'], ['max', '最高']];
 const SEARCH_PROVIDERS = [['generic', '通用 JSON'], ['tavily', 'Tavily'], ['brave', 'Brave'], ['searxng', 'SearXNG']];
 const FETCH_PROVIDERS = [['direct', '内置直接抓取'], ['generic', '外部抓取接口']];
 const HA_BACKENDS = [['rest', '真实 Home Assistant'], ['mock', '内置模拟模式']];
@@ -30,6 +30,11 @@ export async function load() {
   const checkingLogin = waiting() && !oauth.sending;
   if (checkingLogin) await updateOAuth();
   ui.list = await api.services();
+  for (const choice of now.options.tts ?? []) {
+    if (!['openai', 'google'].includes(choice.value)) continue;
+    const current = ui.list.find(s => s.id === 'tts.' + choice.value);
+    if (current) choice.unavailable = current.unavailable;
+  }
   const assistant = ui.list.find((s) => s.id === 'assistant');
   if (assistant && assistant.unavailable !== now.options.assistant.unavailable) {
     // 自动刷新失败或恢复时同步登录提示，即使原来已授权。
@@ -247,6 +252,18 @@ function configForm(id) {
       secretInput('HA_TOKEN', '长期访问令牌'),
       row('超时时间(秒)', numInput('home_assistant.timeout_s', h.timeout_s, { min: 1, max: 30, step: 0.5 })),
       row('允许类型', textInput('home_assistant.allowed_domains', (h.allowed_domains || []).join(', '), 'light, switch, button, scene, climate')),
+    ].join('');
+  }
+  if (id === 'tts.openai' || id === 'tts.google') {
+    const key = id.split('.')[1], voice = d.tts.backends[key];
+    return [
+      row('模型', said(voice.model || 'Chirp 3 HD')),
+      row('凭据', key === 'openai' ? '<p>优先使用 OPENAI_API_KEY，也可复用 Pi 直连 OpenAI 的 API 密钥。</p>'
+        : '<p>在服务器挂载 Google 服务账号文件并设置 GOOGLE_<wbr>APPLICATION_<wbr>CREDENTIALS。</p>'),
+      voicePickers(key, voice),
+      row('试听', previewButtons(key, true)),
+      row('超时时间(秒)', numInput(`tts.backends.${key}.timeout_s`, voice.timeout_s, { min: 1, max: 30, step: 1 })),
+      row('合成顺序', '<span class="opts"><a href="#flow/voice">前往流程选择首选和备用</a></span>'),
     ].join('');
   }
   if (id === 'tts.edge') {

@@ -281,7 +281,7 @@ class Assistant(Section):
     base_url: Url = ""
     token_env: EnvName = "ASSISTANT_TOKEN"
     model: str = ""
-    thinking: Literal["off", "low", "high", "max"] = "off"
+    thinking: Literal["off", "low", "medium", "high", "max"] = "off"
     command: str = "pi"
     timeout_s: float = Field(gt=0)
     idle_reset_s: float = Field(gt=0)
@@ -337,6 +337,30 @@ class HttpTts(Source):
     voice_url: Url = ""
 
 
+class StreamingTts(Source):
+    languages: list[Literal["zh", "en"]] = ["zh", "en"]
+    timeout_s: float = Field(default=10, ge=1, le=30)
+    voices: dict[Literal["zh", "en"], str]
+    choices: dict[str, str]
+
+    @model_validator(mode="after")
+    def check_voices(self):
+        allowed = set(self.choices)
+        english = {v.replace("cmn-CN-", "en-US-", 1) for v in allowed}
+        if self.voices.get("zh") not in allowed or self.voices.get("en") not in english:
+            raise ValueError("请为所选合成服务配置有效的中英文音色")
+        return self
+
+
+class OpenAiTts(StreamingTts):
+    type: Literal["openai"]
+    model: Literal["gpt-realtime-2.1-mini"] = "gpt-realtime-2.1-mini"
+
+
+class GoogleTts(StreamingTts):
+    type: Literal["google"]
+
+
 class ToneTts(Source):
     type: Literal["test"]
     languages: list[Literal["zh", "en"]] = ["zh", "en"]
@@ -344,7 +368,7 @@ class ToneTts(Source):
     fail: bool = False
 
 
-TtsBackend = Annotated[EdgeTts | HttpTts | ToneTts, Field(discriminator="type")]
+TtsBackend = Annotated[EdgeTts | HttpTts | ToneTts | OpenAiTts | GoogleTts, Field(discriminator="type")]
 
 
 class Tts(Section):

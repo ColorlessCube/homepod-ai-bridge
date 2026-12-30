@@ -31,6 +31,11 @@ def demo_env(monkeypatch, tmp_path):
     secret_store.reset()
     defaults = {
         "BRAIN_DATA_DIR": str(tmp_path / "data"),
+        "ASS_MCP_URL": "",
+        "ASS_MCP_TOKEN": "",
+        "ASS_MCP_TOKEN_FILE": "",
+        "ASS_MCP_FEATURES": "memory",
+        "BRAIN_SHORTCUT_TOKEN": "",
         "BRAIN_API_TOKEN": "",
         "BRAIN_ADMIN_TOKEN": "",
         "PROXY_MGMT_URL": "",
@@ -61,6 +66,9 @@ def demo_env(monkeypatch, tmp_path):
         "FISH_API_KEY": "",
         "TTS_URL": "",
         "TTS_TOKEN": "",
+        "OPENAI_API_KEY": "",
+        "OPENAI_API_KEY_FILE": "",
+        "GOOGLE_APPLICATION_CREDENTIALS": "",
     }
     for key, value in defaults.items():
         monkeypatch.setenv(key, value)

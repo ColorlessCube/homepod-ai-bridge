@@ -33,6 +33,7 @@ class Talk:
         self.audio: SpeechAudio | None = None
         self.said: list[str] = []  # 念出来了的句子
         self.failed = False  # 有句子没合成出来或者断了
+        self._notice_only = False
         self._writer: OpusWriter | None = None
         self._began = 0.0
         self._sentences: asyncio.Queue[str | None] = asyncio.Queue()
@@ -53,6 +54,16 @@ class Talk:
         """等到开始送声音；什么都没送就结束了时返回 None。"""
         await self._ready.wait()
         return self.audio
+
+    def voice_timing(self, ended_at: float) -> dict[str, int]:
+        """流式回答的首个有效采样时间及其在音频中的位置。并非设备播放回执。"""
+        writer = self._writer
+        if self._notice_only or not writer or writer.voice_at is None or writer.voice_offset_ms is None:
+            return {}
+        return {
+            "ready_ms": round((writer.voice_at - ended_at) * 1000),
+            "offset_ms": writer.voice_offset_ms,
+        }
 
     def stop(self) -> None:
         """被打断：马上结束，没念的不念了。不算合成断了，记录里另有“被打断”。"""
@@ -88,11 +99,31 @@ class Talk:
         self._begin(lead=True)
 
     async def _work(self) -> None:
-        while (sentence := await self._sentences.get()) is not None:
-            if await self._speaker.say(sentence, self) is None:
+        sentence = await self._sentences.get()
+        while sentence is not None:
+            # Edge 每次调用都要握手。把几乎同时到达的短句合并，长回答仍然分段播。
+            if self._speaker.edge_first and len(sentence) < 48:
+                try:
+                    async with asyncio.timeout(0.07):
+                        while len(sentence) < 48:
+                            following = await self._sentences.get()
+                            if following is None:
+                                self._sentences.put_nowait(None)
+                                break
+                            sentence += following
+                except TimeoutError:
+                    pass
+            audio = await self._speaker.say(sentence, self)
+            if audio is None:
                 self.failed = True
-            else:
+            if self.failed and self._speaker.streaming_first:
+                # 跳过失败的句子可能反转原意。停止后续播报，保留完整文本供查看。
+                self._notice_only = not (self._writer and self._writer.voice_at is not None)
+                await self._speaker.play_notice(self)
+                break
+            if audio is not None:
                 self.said.append(sentence)
+            sentence = await self._sentences.get()
         for task in self._tasks:
             if task is not asyncio.current_task():
                 task.cancel()

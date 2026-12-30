@@ -14,6 +14,8 @@ export const load = async () => take(await api.settings());
 export const undo = () => { now.draft = structuredClone(now.config); now.secretDraft = {}; };
 export const save = async () => {
   const payload = patch();
+  const primary = payload.tts?.order !== undefined && now.draft.tts.order[0];
+  if (primary && ttsProblem(primary)) throw new api.Failed(400, ttsProblem(primary));
   if (Object.keys(now.secretDraft).length) payload.secrets = { ...now.secretDraft };
   return take(await api.change(payload));
 };
@@ -53,6 +55,32 @@ export const actionNote = (action) => action.reason === 'on_homepod' ? '，由 H
 export const did = (c) => (c.action === 'feed' ? c.device_name + does(c.action) : does(c.action) + c.device_name);
 const source = (kind, id) => now.options[kind].find((x) => x.value === id);
 export const sourceName = (kind, id) => source(kind, id)?.name ?? id;
+export function ttsProblem(key) {
+  const item = source('tts', key);
+  if (!item) return '未找到这个语音服务';
+  if (item.unavailable) return item.unavailable;
+  if (['openai', 'google'].includes(key) && item.missing_token) return '尚未配置语音凭据';
+  return null;
+}
+
+// 选新的主服务时只保留明确启用的备用项，避免切走后继续向旧服务发请求。
+export function setVoiceSource(key, backup = false) {
+  const { tts } = now.draft;
+  if (ttsProblem(key)) return;
+  if (!backup) tts.order = [key, ...tts.order.slice(1).filter(id => id !== key)];
+  else if (tts.order.length && !tts.order.includes(key)) tts.order.push(key);
+}
+
+// 试听只传所选服务的未保存设置，不调用备用服务，也不带上助手的变更。
+export function voiceSample(key, language) {
+  const reason = ttsProblem(key);
+  if (reason) throw new api.Failed(400, reason);
+  const edits = patch().tts?.backends?.[key];
+  const tts = { order: [key], ...(edits && { backends: { [key]: edits } }) };
+  const text = language === 'en' ? 'Hello, this is a voice sample.' : '你好，这是语音试听。现在的声音听起来怎么样？';
+  return api.speak(text, { tts });
+}
+
 export const isRule = (id) => id in now.draft.devices || id in now.draft.classifier.rules;
 export const named = (id) => now.config.devices[id]?.name ?? now.config.classifier.rules[id]?.name ?? (id === 'assistant' ? '助手' : id);
 export const rules = (config) => Object.entries(config.classifier.rules).filter(([, r]) => now.options.jev.unavailable || !r.only_without_jev);

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>操作确认 · HomePod</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme:light dark;
+      --paper:#f5f6f7; --card:#fff; --ink:#17191d; --muted:#5c626d; --line:#dfe2e7;
+      --accent:#116455; --mint:#e5f4ee; --red:#ac3030; --pink:#fff0ec; --amber:#87500a; --gold:#fff1d7;
+    }
+    @media(prefers-color-scheme:dark) {
+      :root {
+        --paper:#141518; --card:#202226; --ink:#f1f2f5; --muted:#b2b8c2; --line:#393d44;
+        --accent:#8ee1c9; --mint:#173d35; --red:#ffa9a5; --pink:#492829; --amber:#ffd187; --gold:#47331b;
+      }
+    }
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;font-variant-numeric:tabular-nums}
+    main{max-width:660px;margin:auto;padding:calc(21px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+    h1,h2,p,pre,dl,dt,dd{margin:0}
+    h1{font-size:28px;letter-spacing:-.04em;line-height:1.3;margin:14px 0 18px}
+    h2{font-size:19px;font-weight:650}
+    .bar,.actions,.brand,.check{display:flex;align-items:center;gap:10px}
+    .bar{justify-content:space-between;flex-wrap:wrap;gap:6px}
+    .brand{font-size:15px;letter-spacing:.015em;font-weight:650;height:44px;gap:8px}
+    .brand svg{color:var(--accent)}
+    .card,dialog{padding:clamp(16px,4vw,24px);border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);margin-bottom:14px}
+    .muted,dt,.check,.quiet{font-size:14px;color:var(--muted)}
+    .muted{margin:6px 0 12px}
+    a{color:var(--accent);text-underline-offset:3px}
+    button,input{font:inherit;color:inherit}
+    button{min-height:46px;border-radius:12px;cursor:pointer;font-weight:600;padding:9px 14px;border:1px solid var(--line);background:var(--card);touch-action:manipulation}
+    button:disabled{cursor:default;opacity:.52}
+    button:active:enabled{filter:brightness(.93)}
+    button.primary{background:var(--ink);color:var(--card);border-color:transparent}
+    button.danger{background:var(--pink);color:var(--red);border-color:transparent}
+    button.quiet{background:none;border:0;padding:6px 0;font-weight:500}
+    button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+    #login button{width:100%;margin-top:8px}
+    .sep{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:14px;margin:20px 0}
+    .sep::before,.sep::after{content:"";height:1px;flex:1;background:var(--line)}
+    #key{display:block;width:100%;min-height:48px;background:var(--paper);border:1px solid var(--line);padding:10px 12px;border-radius:10px;margin-top:7px}
+    .check{gap:8px;min-height:44px;cursor:pointer}
+    .check input{width:19px;height:19px;accent-color:var(--accent);margin:0}
+    #notice,#secure{font-size:14px;padding:12px 14px;border-radius:12px;margin-bottom:14px;background:var(--gold);color:var(--amber)}
+    #notice[data-error]{background:var(--pink);color:var(--red)}
+    #list{margin-top:8px}
+    .status,.timer{font-size:14px;font-weight:600}
+    .status{padding:3px 10px;border-radius:20px;background:var(--paper);color:var(--muted)}
+    [data-state=pending],.timer,.warning{color:var(--amber)}
+    [data-state=pending]{background:var(--gold)}
+    [data-state=succeeded],[data-state=running]{color:var(--accent);background:var(--mint)}
+    [data-state=failed],[data-state=unknown]{color:var(--red);background:var(--pink)}
+    dt{margin:15px 0 4px}
+    dd{white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:isolate;direction:ltr}
+    .code{font:14px/1.55 ui-monospace,"SFMono-Regular",Consolas,monospace}
+    .tool{font-weight:650}
+    .params{background:var(--paper);padding:12px;border-radius:9px}
+    .actions{margin-top:18px}
+    .actions button{flex:1}
+    .actions button:last-child{flex:1.5}
+    #empty{text-align:center;padding:32px 14px}
+    #empty .muted{margin-bottom:0}
+    #history{font-weight:600;margin:24px 0 12px;font-size:16px}
+    dialog{width:min(530px,calc(100vw - 24px));max-height:88vh;max-height:88dvh;overflow:auto;overscroll-behavior:contain;margin:auto}
+    dialog::backdrop{background:rgba(0,0,0,.45)}
+    body:has(dialog[open]){overflow:hidden}
+    .warning{font-size:14px;margin-top:6px}
+    #review .timer{display:block;margin-top:14px}
+  </style>
+  <script defer src="/console/approve.js"></script>
+</head>
+<body>
+  <main>
+    <header class="bar">
+      <div class="brand">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          <path d="M12 2 3.8 5v6c0 5.1 4.7 9.3 8.2 11 3.5-1.7 8.2-5.9 8.2-11V5Z"/>
+          <path d="m8.5 11.6 2.4 2.5 4.8-5"/>
+        </svg>
+        HomePod
+      </div>
+      <button type="button" class="quiet" id="forget" hidden>移除本机授权</button>
+    </header>
+    <h1>操作确认</h1>
+    <noscript>请启用 JavaScript 后再配对。</noscript>
+    <p id="secure" hidden>当前连接未加密。建议通过 HTTPS 打开此页，以保护配对码和操作内容。</p>
+    <p role="status" id="notice" hidden></p>
+    <section id="login" class="card" aria-labelledby="pair-title">
+      <h2 id="pair-title">配对这台手机</h2>
+      <p class="muted">配对后，你可以在这里核对并处理 HomePod 发来的操作请求。</p>
+      <button id="pair" type="button" class="primary">用本机已登录的控制台配对</button>
+      <p id="login-help" class="muted" hidden>请先在本机<a href="/" target="_blank" rel="noopener noreferrer">登录控制台</a>，然后回到这里配对。</p>
+      <div class="sep">或使用手机配对码</div>
+      <form id="manual" autocomplete="off">
+        <label for="key">手机配对码</label>
+        <input id="key" type="password" placeholder="粘贴专用配对码" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" required enterkeyhint="go">
+        <p class="muted">请勿填写管理员令牌。配对码可用于批准操作，请妥善保管。</p>
+        <button id="login-button" type="submit">验证配对码</button>
+      </form>
+    </section>
+    <section id="inbox" aria-label="操作请求" hidden>
+      <div class="bar">
+        <span class="quiet" id="updated"></span>
+        <button type="button" id="refresh" class="quiet">刷新</button>
+      </div>
+      <div id="list"></div>
+    </section>
+    <label class="check"><input type="checkbox" id="remember">在此浏览器记住配对码</label>
+    <p class="muted" id="storage-note">默认只在当前页面有效。请勿在共用设备上记住配对码。</p>
+  </main>
+  <dialog id="review" aria-labelledby="review-title">
+    <h2 id="review-title"></h2>
+    <p class="warning" id="review-note"></p>
+    <div id="review-detail"></div>
+    <span class="timer" id="review-time"></span>
+    <div class="actions">
+      <button type="button" id="cancel" autofocus>返回</button>
+      <button type="button" id="confirm" disabled>确认</button>
+    </div>
+  </dialog>
+</body>
+</html>

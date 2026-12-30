@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import OrderedDict
 from dataclasses import asdict
 from typing import Any
 from urllib.parse import urlencode
@@ -16,13 +17,15 @@ from . import upstream
 from .assistant.oauth import ChatGPTAuth
 from .assistant.tools import fetch_configured, search_configured
 from .audio import OPUS_RATE, AudioError, to_pcm, to_wav
-from .config import APPLE_SEND_UNAVAILABLE, Config, HttpTts, secret
+from .config import APPLE_SEND_UNAVAILABLE, Config, HttpTts, StreamingTts, secret
 from .home import HomeUnreachable
 from .logs import event
 from .models import ActionResult, Category, Decision, ReplyMode, ReplyPlan
 from .pipeline import Brain
 from .records import Entry
 from .service import Service
+from .tts import build as build_speaker
+from .tts.credentials import problem as voice_problem
 from .tts.http import HttpTtsBackend
 from .usage import Usage, explain
 from .web import BadRequest, json_error, json_reply, read_json
@@ -110,12 +113,29 @@ async def _speak(request: web.Request) -> web.Response:
     body = await read_json(request)
     if not isinstance(body.get("text"), str) or not body["text"].strip():
         raise BadRequest("缺少 text")
-    audio = await (await _brain_with(request, body)).speaker.say(body["text"])
-    if audio:
-        await audio.done()
-    if audio is None or audio.cut:
-        return json_error(502, "tts_unavailable", "合成失败，或者没有配置合成")
-    return web.Response(body=audio.ogg, content_type="audio/ogg")
+    service = request.app[SERVICE]
+    changes = body.get("changes") or {}
+    if not isinstance(changes, dict):
+        raise BadRequest("changes 要是键值对")
+    clean = {k: v for k, v in changes.items() if k != "secrets"}
+    config = service.settings.with_patch(clean)[1] if clean else service.settings.config
+    settings = config.tts
+    # 试听只用指定的云通道，不接受草稿把第三方问答密钥改成直连凭据。
+    if settings.order and isinstance(settings.backends[settings.order[0]], StreamingTts):
+        item = settings.backends[settings.order[0]]
+        if reason := voice_problem(item, service.settings.config.assistant):
+            raise BadRequest(reason)
+        settings = settings.model_copy(update={"order": settings.order[:1]})
+    speaker = build_speaker(settings, service.http, OrderedDict(), service.usage, service.settings.config.assistant)
+    try:
+        audio = await speaker.say(body["text"])
+        if audio:
+            await audio.done()
+        if audio is None or audio.cut:
+            return json_error(502, "tts_unavailable", speaker.last_problem or "合成失败，或者没有配置合成")
+        return web.Response(body=audio.ogg, content_type="audio/ogg", headers={"X-TTS-Backend": audio.backend})
+    finally:
+        await speaker.close()
 
 
 @routes.get("/admin/voices/{source}/{voice}")
@@ -212,7 +232,14 @@ async def _services(request: web.Request) -> web.Response:
     config = service.settings.config
     groups = [("asr", config.asr.backends, config.asr.order), ("tts", config.tts.backends, config.tts.order)]
     items = [
-        (f"{kind}.{key}", kind, item.name or key, key in in_use, _no_address(item), _missing_token(item))
+        (
+            f"{kind}.{key}",
+            kind,
+            item.name or key,
+            key in in_use,
+            _no_address(item) or voice_problem(item, config.assistant),
+            _missing_token(item),
+        )
         for kind, sources, in_use in groups
         for key, item in sources.items()
         if item.type not in ("test", "mock") or key in in_use
@@ -228,6 +255,9 @@ async def _services(request: web.Request) -> web.Response:
         ("home_assistant", "Home Assistant", _home_problem(config)),
     ):
         items.append((key, key.split(".")[0], name, problem is None, problem, None))
+    if service.assistant.ass_tools:
+        for key, label in service.assistant.ass_tools.labels().items():
+            items.append((f"assistant.{key}", "assistant", label, not assistant_prob, assistant_prob, None))
     return json_reply({"services": [_service_status(service.usage, *item) for item in items]})
 
 
@@ -251,9 +281,7 @@ async def _proxy_call(
     token = secret(link.token_env)
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
-        async with service.http.request(
-            method, url, json=body, headers=headers, timeout=_PROXY_TIMEOUT
-        ) as resp:
+        async with service.http.request(method, url, json=body, headers=headers, timeout=_PROXY_TIMEOUT) as resp:
             data = await resp.json(content_type=None)
             return resp.status, data
     except (TimeoutError, aiohttp.ClientError, ValueError) as exc:
@@ -276,7 +304,9 @@ async def _proxy_overview(request: web.Request) -> web.Response:
         _proxy_call(request, "GET", "/v1/homekit/templates"),
     )
     if any(code != 200 for code in (b_s, d_s, p_s, s_s)):
-        return json_reply({"configured": True, "online": False, "health": health, "error": bridge if b_s != 200 else policy})
+        return json_reply(
+            {"configured": True, "online": False, "health": health, "error": bridge if b_s != 200 else policy}
+        )
     return json_reply(
         {
             "configured": True,
@@ -420,7 +450,7 @@ def _options(config: Config, oauth: ChatGPTAuth) -> dict[str, Any]:
             {
                 "value": key,
                 "name": item.name or key,
-                "unavailable": _no_address(item),
+                "unavailable": _no_address(item) or voice_problem(item, config.assistant),
                 "missing_token": _missing_token(item),
             }
             for key, item in items.items()

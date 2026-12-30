@@ -1,7 +1,7 @@
 // 流程：每一步的选项就是大字，点哪个，哪个变重。右边是最近的话会怎样变。
 import * as api from './api.js';
-import { STEPS, WHO, helps, judge, now, outcome, patch, recent, rules, share, sourceName } from './store.js';
-import { $, app, enter, esc, extra, field, listening, main, on, play, row, said, seg, spaced, when } from './ui.js';
+import { STEPS, WHO, helps, judge, now, outcome, patch, recent, rules, setVoiceSource, share, sourceName, ttsProblem, voiceSample } from './store.js';
+import { $, app, enter, esc, extra, field, listening, main, on, play, previewButtons, row, said, seg, spaced, voicePickers, when } from './ui.js';
 
 const ui = { step: 'hear', type: 'simple_question', last: null, seq: 0, effect: '' };
 const SEND = { simultaneous: '同时发送', after_decision: '判断后再发', never: '从不' };
@@ -38,6 +38,20 @@ const percent = () => Math.round(now.draft.jev.min_probability * 100);
 const pickFrom = (list, chosen, set) => list.map(([id, name, note, off]) => ({ t: name, id, w: id === chosen ? 1 : 0, note, off, pick: () => { set(id); app.render(); } }));
 const fromSources = (kind) => now.options[kind].map((x) => [x.value, x.name, x.unavailable ?? (x.missing_token ? `没有设置 ${x.missing_token}` : undefined), !!x.unavailable]);
 
+function voiceOrder(d) {
+  const [primary, ...rest] = d.tts.order;
+  if (!primary) return '';
+  const controls = rest.map((key, i) => {
+    const name = sourceName('tts', key), reason = ttsProblem(key);
+    return `<span class="opts"><span class="is">${i + 1}. ${esc(name)}</span>${reason ? `<small>${esc(reason)}</small>` : ''}
+      ${i ? `<button data-voice-up="${esc(key)}" aria-label="上移 ${esc(name)}">上移</button>` : ''}
+      <button data-voice-drop="${esc(key)}" aria-label="移除 ${esc(name)}">移除</button></span>`;
+  });
+  const more = now.options.tts.filter(x => !d.tts.order.includes(x.value) && !ttsProblem(x.value));
+  return row('备用顺序', controls.length ? `<div>${controls.join('')}</div>` : said('不切换'))
+    + (more.length ? row('添加备用', seg('voice-more', more.map(x => [x.value, x.name]), '')) : '');
+}
+
 const PAGES = {
   hear() {
     const d = now.draft, [first, second] = d.asr.order, others = now.options.asr.filter((x) => x.value !== first);
@@ -73,12 +87,23 @@ const PAGES = {
   },
   voice() {
     const d = now.draft, it = maker(d), { edge } = d.tts.backends;
-    const words = voices(d).length
-      ? pickFrom(voices(d), it.voices.zh, (id) => { it.voices.zh = id; sample(); })
-      : pickFrom(fromSources('tts'), d.tts.order[0], (id) => { d.tts.order = [id, ...d.tts.order.filter((x) => x !== id)]; });
+    const first = d.tts.order[0], cloud = ['google', 'openai'].includes(first);
+    const sources = now.options.tts.map(x => [x.value, x.name, ttsProblem(x.value), !!ttsProblem(x.value)]);
+    const list = voices(d);
+    // 多达 30 种音色时，完整清单放在选择框，避免手机上挤成小字。
+    const words = cloud && list.length > 12
+      ? [{ t: voiceNow(d) ?? it.voices.zh, w: 1 }]
+      : list.length ? pickFrom(list, it.voices.zh, (id) => { it.voices.zh = id; if (!cloud) sample(); })
+        : pickFrom(sources, first, setVoiceSource);
     const rates = RATES.some(([id]) => id === edge.rate) ? RATES : [...RATES, [edge.rate, edge.rate]];
     return [words, { gap: 0.55, max: 118 },
-      row('用谁合成', seg('maker', fromSources('tts').map(([id, name, note, off]) => [id, name, off && note]), d.tts.order[0])) + (it === edge ? row('语速', seg('rate', rates, edge.rate)) : '') + (it?.voice_url ? row('加声音', adding(d)) : '')
+      row('用谁合成', seg('maker', sources, first))
+      + sources.filter(([id, , reason]) => ['openai', 'google'].includes(id) && reason && id !== first)
+        .map(([, name, reason]) => row(name, `<p>${esc(reason)}</p>`)).join('')
+      + (cloud ? voicePickers(first, it) : '')
+      + (first ? row('试听', previewButtons(first, cloud)) : '')
+      + voiceOrder(d)
+      + (it === edge ? row('语速', seg('rate', rates, edge.rate)) : '') + (it?.voice_url ? row('加声音', adding(d)) : '')
       + row('Apple 的回复', seg('swap', [['1', '也换成这个声音'], ['', '保留原声']], swaps(d) ? '1' : '')) + row('设备的回复', said('提示音或指定的话'))];
   },
 };
@@ -87,9 +112,16 @@ const adding = (d) => {
   const id = maker(d).voices.zh, own = voiceNow(d) && !(id in now.defaults.tts.backends[d.tts.order[0]].choices);
   return `<span class="opts"><input data-enter="voice" maxlength="200" placeholder="粘贴声音编号" aria-label="粘贴声音编号">${own ? `<button data-forget="${esc(id)}">去掉${esc(spaced(voiceNow(d)))}</button>` : ''}</span>`;
 };
-/** 换了声音就念一句，用的是还没存下的设置。 */
+main.addEventListener('change', ({ target }) => {
+  if (app.page !== 'flow') return;
+  const match = /^tts\.backends\.(google|openai)\.voices\.(zh|en)$/.exec(target.dataset.cfgPath ?? '');
+  if (!match || match[1] !== now.draft.tts.order[0]) return;
+  maker(now.draft).voices[match[2]] = target.value;
+  app.render();
+});
+/** 云端服务只在明确点击试听后合成固定测试句。 */
 function sample() {
-  play(() => api.speak(`你好，我是${voiceNow(now.draft)}。`, patch())).catch(app.fail);
+  play(() => voiceSample(now.draft.tts.order[0], 'zh')).catch(app.fail);
 }
 
 /** 设置改了以后，最近的话里哪些会换一种处理。 */
@@ -152,7 +184,16 @@ Object.assign(on, {
   backup: setting((id) => { const [first] = now.draft.asr.order; now.draft.asr.order = [first, id].filter(Boolean); }),
   swap: setting((yes) => { now.draft.reply.modes.pass_to_siri = yes ? 'rewrite_text_own_tts' : 'passthrough'; }),
   unsure: setting((id) => { now.draft.jev.unsure = id; }),
-  maker: setting((id) => { now.draft.tts.order = [id, ...now.draft.tts.order.filter((x) => x !== id)]; }),
+  maker: setting(setVoiceSource),
+  voiceMore: setting((id) => setVoiceSource(id, true)),
+  voiceDrop: setting((id) => {
+    const { order } = now.draft.tts, i = order.indexOf(id);
+    if (i > 0) order.splice(i, 1);
+  }),
+  voiceUp: setting((id) => {
+    const { order } = now.draft.tts, i = order.indexOf(id);
+    if (i > 1) [order[i - 1], order[i]] = [order[i], order[i - 1]];
+  }),
   forget: setting((id) => {
     const it = maker(now.draft);
     delete it.choices[id];

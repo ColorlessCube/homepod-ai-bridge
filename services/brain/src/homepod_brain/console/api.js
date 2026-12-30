@@ -28,7 +28,14 @@ export const requests = (query) => json('GET', `admin/requests?${new URLSearchPa
 export const request = (id) => json('GET', `admin/requests/${id}`);
 export const original = (id) => json('GET', `admin/requests/${id}/request`);
 export const sound = async (id, which) => (await ask('GET', `admin/requests/${id}/audio/${which}`)).blob();
-export const speak = async (text, changes) => (await ask('POST', 'admin/speak', { text, changes })).blob();
+export async function speak(text, changes) {
+  const reply = await ask('POST', 'admin/speak', { text, changes });
+  const expected = changes?.tts?.order?.[0], actual = reply.headers.get('X-TTS-Backend');
+  if (expected && actual !== expected && (actual || ['openai', 'google'].includes(expected))) {
+    throw new Failed(502, '试听来源与所选服务不符，请检查合成设置。');
+  }
+  return reply.blob();
+}
 export const voiceName = async (source, id) => (await json('GET', `admin/voices/${source}/${encodeURIComponent(id)}`)).name;
 export const entities = () => json('GET', 'admin/entities');
 export const services = async () => (await json('GET', 'admin/services')).services;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import time
 import wave
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -120,12 +121,25 @@ class OpusWriter:
         self.pre_skip = _pre_skip(self._stream)
         self._rest = np.zeros(0, np.int16)  # 还不够一包的
         self._written = 0
+        self.voice_at: float | None = None
+        self.voice_offset_ms: int | None = None
 
     def write(self, pcm: np.ndarray) -> list[bytes]:
         pcm = np.concatenate([self._rest, pcm])
         whole = len(pcm) // FRAME_SAMPLES * FRAME_SAMPLES
         self._rest = pcm[whole:]
-        return self._encode(pcm[:whole]) if whole else []
+        if not whole:
+            return []
+        samples = pcm[:whole]
+        packets = self._encode(samples)
+        # 在实际编码的幅度上计时，流式等待期间写入的静音不算人声。
+        if self.voice_at is None:
+            audible = np.abs(samples.astype(np.int32)) > 250
+            if audible.any():
+                self.voice_at = time.monotonic()
+                offset = self._written - whole + int(audible.argmax())
+                self.voice_offset_ms = round(offset * 1000 / OPUS_RATE)
+        return packets
 
     def close(self) -> tuple[list[bytes], bytes]:
         """返回最后几包和整份 Ogg；不够一包的用静音补齐。"""
