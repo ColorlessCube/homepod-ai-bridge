@@ -1,6 +1,6 @@
 // 各页共用的零件：点阵大字、常用的几种行、轻重怎么分、播放声音。
 import { createField } from './field.js';
-import { does } from './store.js';
+import { does, ttsProblem, voiceSample } from './store.js';
 
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -59,6 +59,30 @@ export function pieces(text, { decided_by: by, matched, highlights }) {
 }
 
 // ———— 声音 ————
+export function voicePickers(key, voice) {
+  const pick = (lang, label) => {
+    const selected = voice.voices[lang];
+    const options = new Map(Object.entries(voice.choices).map(([value, name]) =>
+      [lang === 'en' && key === 'google' ? value.replace(/^cmn-CN-/, 'en-US-') : value, name]));
+    if (!options.has(selected)) options.set(selected, selected);
+    const items = [...options].map(([value, name]) => `<option value="${esc(value)}"${selected === value ? ' selected' : ''}>${esc(name)}</option>`);
+    return row(label, `<span class="opts"><select aria-label="${label}" data-cfg-path="tts.backends.${key}.voices.${lang}">${items.join('')}</select></span>`);
+  };
+  return pick('zh', '中文声音') + pick('en', '英文声音');
+}
+
+export function previewButtons(key, english = false) {
+  const reason = ttsProblem(key);
+  const button = (lang, label) => `<button data-preview-voice="${esc(key)}" data-lang="${lang}"${reason ? ' disabled' : ''}>${label}</button>`;
+  return `<span class="opts">${button('zh', '试听中文')}${english ? button('en', '试听英文') : ''}${reason ? `<small>${esc(reason)}</small>` : ''}</span>`;
+}
+on.previewVoice = async (key, button) => {
+  button.disabled = true;
+  const label = button.textContent;
+  button.textContent = '正在合成…';
+  try { await play(() => voiceSample(key, button.dataset.lang), button); }
+  finally { button.textContent = label; button.disabled = !!ttsProblem(key); }
+};
 let playing = null;
 /** load 去取声音；取的时候和播放的时候，按钮都是按下的样子。 */
 export async function play(load, button) {

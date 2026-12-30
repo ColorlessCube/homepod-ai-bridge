@@ -25,6 +25,7 @@ from .pipeline import Brain
 from .records import Entry, Records
 from .settings import Settings
 from .tts import Spoken
+from .tts.credentials import problem as voice_problem
 from .usage import Usage
 from .web import BadRequest
 
@@ -80,6 +81,8 @@ class Service:
 
     async def close(self) -> None:
         self._preparing.cancel()
+        await asyncio.gather(self._preparing, return_exceptions=True)
+        await self.brain.speaker.close()
         await self.assistant.close()
         await asyncio.gather(*self._saving, return_exceptions=True)
         if self.records:
@@ -213,6 +216,14 @@ class Service:
         state = None if result.reason == "unreachable" else await brain.home.state(command.entity_id)
         return ControlResult(result.ok, result.reason, brain.planner.action_text(result), state)
 
+    async def _retire(self, brain: Brain) -> None:
+        # 旧请求可能还在等 Pi，等这一轮的所有句子完成再关闭连接。
+        for recent in list(self._recent.values()):
+            if recent.brain is brain and recent.working.locked():
+                async with recent.working:
+                    pass
+        await brain.speaker.close()
+
     async def change_settings(self, patch: dict[str, Any]) -> None:
         """先校验并保存设置（以及可选的 secrets），再热重建业务对象；任何一步失败保持原样。"""
         body = dict(patch)
@@ -221,6 +232,9 @@ class Service:
             raise BadRequest("secrets 要是键值对")
         async with self._changing:
             changes, config = self.settings.with_patch(body) if body else (self.settings.changes, self.settings.config)
+            for name in config.tts.order:
+                if reason := voice_problem(config.tts.backends[name], config.assistant, secret_patch):
+                    raise BadRequest(reason)
             if secret_patch:
                 try:
                     await asyncio.to_thread(secret_store.update, secret_patch)
@@ -229,7 +243,9 @@ class Service:
             brain = await asyncio.to_thread(self.new_brain, config)
             if body:
                 await asyncio.to_thread(self.settings.save, changes, config)
-            self.brain = brain
+            previous, self.brain = self.brain, brain
+            if previous.speaker.cloud_enabled:
+                self._spawn(self._retire(previous))
             self.assistant.configure(config.assistant)
             self._preparing.cancel()
             self._preparing = asyncio.create_task(brain.prepare_replies())

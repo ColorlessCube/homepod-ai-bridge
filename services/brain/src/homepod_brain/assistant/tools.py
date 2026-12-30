@@ -223,9 +223,11 @@ class ToolServer:
         self.url = ""
         self._usage = usage
         self._runner: web.AppRunner | None = None
+        self.memory_snapshot = ""
 
     async def start(self) -> None:
         app = web.Application()
+        app.router.add_get("/_recall", self._snapshot, allow_head=False)
         app.router.add_post("/{name}", self._call)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
@@ -237,6 +239,12 @@ class ToolServer:
     async def close(self) -> None:
         if self._runner:
             await self._runner.cleanup()
+
+    async def _snapshot(self, request: web.Request) -> web.Response:
+        given = request.headers.get("Authorization", "")
+        if not hmac.compare_digest(given.encode(), f"Bearer {self.token}".encode()):
+            return web.Response(status=401)
+        return web.Response(text=self.memory_snapshot, headers={"Cache-Control": "no-store"})
 
     async def _call(self, request: web.Request) -> web.Response:
         given = request.headers.get("Authorization", "")

@@ -63,6 +63,7 @@ def test_compatible_endpoints_are_unchanged(url, model):
         ("gpt-6.2-sol", "high", "high"),
         ("gpt-6.3-astra", "off", "low"),
         ("gpt-6-luna", "off", "none"),
+        ("gpt-6-luna", "medium", "medium"),
         ("gpt-6.1-terra", "max", "max"),
         ("gpt-5.5-pro", "low", "medium"),
         ("gpt-5.4-mini", "max", "xhigh"),

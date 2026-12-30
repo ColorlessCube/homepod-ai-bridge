@@ -27,6 +27,8 @@ from ..config import secret
 from ..logs import event
 from ..usage import Usage
 from . import tools as tool_box
+from .ass_tools import AssTools
+from .ass_transport import AssError
 from .oauth import PROVIDER as CODEX_PROVIDER
 from .oauth import ChatGPTAuth
 from .pi import PiError, PiProcess
@@ -98,6 +100,7 @@ def _openai_profile(base_url: str, model: str) -> dict[str, Any] | None:
 class Reply:
     text: str = ""
     tools: list[dict[str, Any]] = field(default_factory=list)
+    memory_stats: dict[str, int] = field(default_factory=dict)
     problem: str | None = None
 
 
@@ -115,6 +118,11 @@ class Assistant:
         self.oauth = ChatGPTAuth(self._root / "pi-chatgpt", self._install_login)
         self._interrupted: set[str] = set()
         self._server: tool_box.ToolServer | None = None
+        self.ass_tools: AssTools | None = None
+        try:
+            self.ass_tools = AssTools.configured(http, self._zone)
+        except AssError:
+            event(log, logging.WARNING, "ass_mcp_unavailable")
         self.config = config
         self._setup = self._fingerprint(config)
 
@@ -146,9 +154,18 @@ class Assistant:
             if not self.ready:
                 return Reply(problem="问答助手尚未配置或正在退出")
             started = time.monotonic()
+            if self.ass_tools and (value := self.ass_tools.save_request(text)) is not None:
+                # 保存采用当前原话，既不拼入模型上下文，也不让模型构造写入参数。
+                return await self._save_memory(value, on_text)
             using_oauth = self.config.use_oauth
+            preload = None
             try:
+                if self.ass_tools:
+                    self.ass_tools.begin_turn(text)
+                    preload = asyncio.create_task(self._preload(reply))
                 pi = await self._ready()
+                if preload is not None and self._server:
+                    self._server.memory_snapshot = await preload
                 using_oauth = pi.oauth
                 while not pi.events.empty():
                     pi.events.get_nowait()
@@ -167,6 +184,13 @@ class Assistant:
             except (PiError, OSError) as exc:
                 reply.problem = str(exc)
             finally:
+                if self._server:
+                    self._server.memory_snapshot = ""
+                if preload and not preload.done():
+                    preload.cancel()
+                    await asyncio.gather(preload, return_exceptions=True)
+                if self.ass_tools:
+                    reply.memory_stats = self.ass_tools.end_turn()
                 if using_oauth or (self._pi is not None and self._pi.oauth):
                     if reply.problem and any(
                         word in reply.problem.lower()
@@ -184,6 +208,48 @@ class Assistant:
         if reply.problem:
             event(log, logging.WARNING, "assistant_failed", error=reply.problem[:300])
         return reply
+
+    async def _preload(self, reply: Reply) -> str:
+        assert self.ass_tools is not None
+        start = time.monotonic()
+        try:
+            result = await self.ass_tools.prefetch()
+            if result is None:
+                return ""
+            ok = True
+        except Exception:
+            # 记忆库超时或不可用时不阻塞整轮问答，也不向日志转发原文。
+            ok, result = False, ""
+        self._usage.add("assistant.ass_memory_search", start, None if ok else "预取未完成")
+        reply.tools.append(
+            {
+                "tool": "ass_memory_search",
+                "source": "prefetch",
+                "ok": ok,
+                "ms": round((time.monotonic() - start) * 1000),
+            }
+        )
+        return result
+
+    async def _save_memory(self, value: str, on_text: Callable[[str], None] | None) -> Reply:
+        started = time.monotonic()
+        assert self.ass_tools is not None
+        problem = None
+        try:
+            async with asyncio.timeout(self.config.timeout_s):
+                answer = await self.ass_tools.save(value)
+        except ValueError:
+            problem = "内容不合适"
+            answer = "没有保存。请说一条简短且不含密码或令牌的内容。"
+        except (AssError, TimeoutError):
+            problem = "未确认保存"
+            answer = "没能确认是否写入共享记忆，请先查一下记录。"
+        self._usage.add("assistant.ass_memory_save", started, problem)
+        self._usage.add("assistant", started, problem)
+        if on_text:
+            on_text(answer)
+        call = {"tool": "ass_memory_save", "ok": not problem, "ms": int((time.monotonic() - started) * 1000)}
+        return Reply(text=answer, tools=[call])
 
     async def close(self) -> None:
         await self.oauth.close()
@@ -211,7 +277,10 @@ class Assistant:
         config = self.config
         try:
             if self._server is None:
-                self._server = tool_box.ToolServer(tool_box.build(config, self._http), self._usage)
+                available = tool_box.build(config, self._http)
+                if self.ass_tools:
+                    available.extend(self.ass_tools.tools())
+                self._server = tool_box.ToolServer(available, self._usage)
                 await self._server.start()
             if self._restart or not self.ready:
                 raise PiError("助手设置已经变更，请重新提问")
@@ -239,11 +308,10 @@ class Assistant:
                     if message.get("role") == "assistant" and message.get("stopReason") == "error":
                         reply.problem = str(message.get("errorMessage") or "模型出错")
                 case "tool_execution_start":
-                    running[record["toolCallId"]] = {
-                        "tool": record.get("toolName"),
-                        "args": record.get("args"),
-                        "said": "".join(parts)[:200],
-                    }
+                    name = record.get("toolName") or ""
+                    running[record["toolCallId"]] = {"tool": name}
+                    if not name.startswith("ass_"):
+                        running[record["toolCallId"]].update(args=record.get("args"), said="".join(parts)[:200])
                 case "tool_execution_end":
                     call = running.pop(record.get("toolCallId"), {"tool": record.get("toolName")})
                     reply.tools.append(call | {"ok": not record.get("isError"), "ms": record.get("durationMs")})
@@ -341,7 +409,7 @@ class Assistant:
             "--provider", provider,
             "--model", model,
             "--thinking", config.thinking,
-            "--system-prompt", config.prompt,
+            "--system-prompt", config.prompt + (self.ass_tools.prompt() if self.ass_tools else ""),
         ]  # fmt: skip
         env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import os
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ import aiohttp
 from aiohttp import web
 
 from . import admin, upstream
+from .assistant.approvals import Approvals
 from .audio import OPUS_RATE, to_pcm, to_wav
 from .config import secret
 from .logs import event
@@ -23,6 +26,7 @@ from .text import speakable
 from .web import BadRequest, json_error, json_reply, read_json
 
 log = logging.getLogger(__name__)
+_APPROVALS = web.AppKey("approvals", Approvals)
 _SETTINGS = web.AppKey("settings", Settings)
 _CONSOLE = Path(__file__).with_name("console")
 
@@ -39,6 +43,27 @@ def create_app(settings: Settings) -> web.Application:
     app.router.add_post("/v1/requests/{request_id}", _add_news)
     app.router.add_get("/v1/audio/{audio_id}", _audio)
     app.router.add_get("/", _console)
+    if os.environ.get("ASS_MCP_URL") and secret(server.admin_token_env):
+        # 独立的 256 位随机手机授权。服务重启时连同待确认操作一起失效。
+        key = secrets.token_urlsafe(32)
+        app[_APPROVALS] = Approvals(key)
+        app[_APPROVALS].install(app)
+
+        async def pair(request: web.Request) -> web.Response:
+            if (
+                request.headers.get("Origin") not in (None, f"{request.scheme}://{request.host}")
+                or request.headers.get("Sec-Fetch-Site") not in (None, "same-origin")
+                or request.query_string
+                or request.content_type != "application/json"
+                or request.content_length is None
+                or request.content_length > 32
+                or await read_json(request)
+            ):
+                raise web.HTTPForbidden()
+            return web.json_response({"key": key}, headers={"Cache-Control": "no-store"})
+
+        app.router.add_post("/admin/assistant/approve-pair", pair)
+        app.router.add_get("/approve", _approval_page)
     app.router.add_get(r"/console/{file:[a-z]+\.(?:js|css)}", _console)
     if secret(server.admin_token_env):
         app.add_routes(admin.routes)
@@ -52,6 +77,8 @@ async def _run_service(app: web.Application):
     async with aiohttp.ClientSession(timeout=connect_quickly) as http:
         service = app[admin.SERVICE] = Service(settings, http)
         server = settings.config.server
+        if service.assistant.ass_tools:
+            service.assistant.ass_tools.kit.approvals = app.get(_APPROVALS)
         event(log, logging.INFO, "started", port=server.port, changed=settings.changes, **service.brain.status())
         if not secret(server.api_token_env):
             event(log, logging.WARNING, "no_api_token", missing=server.api_token_env)
@@ -61,6 +88,19 @@ async def _run_service(app: web.Application):
 
 async def _health(request: web.Request) -> web.Response:
     return json_reply({"status": "ok", "capabilities": request.app[admin.SERVICE].brain.status()})
+
+
+async def _approval_page(request: web.Request) -> web.StreamResponse:
+    return web.FileResponse(
+        _CONSOLE / "approve.html",
+        headers={
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "X-Frame-Options": "DENY",
+            "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'",
+        },
+    )
 
 
 async def _console(request: web.Request) -> web.StreamResponse:
@@ -153,7 +193,7 @@ async def _check_token(request: web.Request, handler: Any) -> web.StreamResponse
         return await handler(request)
     if request.path.startswith("/admin/"):
         accepted = [admin_token]
-    elif request.path.startswith("/v1/") and api_token:
+    elif request.path.startswith("/v1/") and (api_token or request.app[admin.SERVICE].assistant.ass_tools):
         accepted = [api_token, admin_token]
     else:
         return await handler(request)

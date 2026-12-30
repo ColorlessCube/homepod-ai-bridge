@@ -46,7 +46,7 @@ class Brain:
         self.recognizer = asr.build(config.asr, http, usage)
         self.home = home.build(config, http, usage)
         self.assistant = assistant
-        self.speaker = tts.build(config.tts, http, spoken, usage)
+        self.speaker = tts.build(config.tts, http, spoken, usage, config.assistant)
         self.planner = ReplyPlanner(config.reply, self.speaker)
         self.jev = build_jev(config.jev, http, usage)
         self.classifier = RuleClassifier(
@@ -67,6 +67,10 @@ class Brain:
 
     async def prepare_replies(self) -> None:
         """提前合成自定义回复语。带家庭名称的命令混在其他命令里时也可能朗读。"""
+        # 设置改动不应触发计费，也不应把设备名批量交给外部云服务。
+        if self.speaker.cloud_enabled:
+            return
+        await self.speaker.prepare_notice()
         texts = [
             self.planner.action_text(ActionResult(command, ok=True))
             for command in self.classifier.all_commands()
@@ -120,7 +124,12 @@ class Brain:
     async def decide(self, text: str, plan: ReplyPlan, ask_jev: bool = True) -> Decision:
         """这句话交给谁；只判断，不执行。用时和没做到的记在 plan 里。"""
         with _timed(plan, "classify"):
+            ass = self.assistant.ass_tools
+            if ass and ass.save_request(text) is not None:
+                return Decision(text, Category.COMPLEX_QUESTION, 1.0, "明确记入共享记忆", matched=("ass_save",))
             decision = self.classifier.classify(text)
+            if ass and decision.by is DecidedBy.DEFAULT and ass.route(text):
+                return Decision(text, Category.COMPLEX_QUESTION, 0.9, "ASS 查询", matched=("ass_query",))
         if self.jev and ask_jev and decision.by is DecidedBy.DEFAULT:
             with _timed(plan, "jev"):
                 decision = await self.jev.judge(decision)
@@ -311,6 +320,7 @@ class Brain:
                 await self._answered(plan, category, reply)
             else:
                 await audio.done()  # 念完才算这一轮结束：插话取消的是这个任务，要能停下还在合成的句子
+                plan.voice_timing = talk.voice_timing(ended_at)
         except (Exception, asyncio.CancelledError):
             talk.stop()
             plan.text = "".join(talk.said)  # 记录里写念到了哪里，模型多写的没念出来
@@ -325,6 +335,7 @@ class Brain:
 
     def _note(self, plan: ReplyPlan, reply: Reply) -> None:
         plan.connector, plan.connector_attempts = "assistant", reply.tools
+        plan.memory_stats = reply.memory_stats
         if reply.problem and "assistant_failed" not in plan.degraded:
             plan.degraded.append("assistant_failed")
 

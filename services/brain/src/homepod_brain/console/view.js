@@ -74,7 +74,11 @@ export function fromRecord({ id, outcome, plan }) {
   };
   v.writable = !!v.text && !v.byRule;
   v.short = outcome === 'failed' ? '没做好' : homepod ? v.who : plan.actions.length ? '自己' : v.who;
-  const opened = t.playback_start && t.speech_end ? `说完后 ${fmt(t.playback_start - t.speech_end)}开口` : `处理用了${spaced(fmt(step('total')?.ms ?? v.total)).trimEnd()}`;
+  const opened = d.voice_timing
+    ? `说完后 ${fmt(d.voice_timing.ready_ms)}生成首段人声`
+    : t.playback_start && t.speech_end
+      ? `说完后 ${fmt(t.playback_start - t.speech_end)}开始发送音频`
+      : `处理用了${spaced(fmt(step('total')?.ms ?? v.total)).trimEnd()}`;
   const changed = made ? `换成${spaced(v.voice)}的声音` : waiting ? '等它到了再换声音' : '没有换声音';
   v.about = `${own ? (made ? `${spaced(v.voice).trimStart()}的声音` : v.voice) : `Apple 的回复，${changed}`}，${opened}。`;
   if (d.tts_backend === 'chime') v.about = `短提示音，${opened}。`;

@@ -15,14 +15,17 @@ import aiohttp
 import numpy as np
 
 from ..audio import FRAME_SAMPLES, OPUS_RATE, OpusWriter, chime_pcm, fade_in, to_pcm
-from ..config import EdgeTts, HttpTts, Tts, TtsBackend
+from ..config import Assistant, EdgeTts, GoogleTts, HttpTts, OpenAiTts, StreamingTts, Tts, TtsBackend
 from ..logs import event
 from ..models import AudioClip, SpeechAudio
 from ..text import has_cjk, has_latin_word
 from ..usage import Usage, explain
+from .credentials import VoiceProblem, google_path, openai_key
 from .edge import EdgeTtsBackend
+from .google import GoogleTtsBackend
 from .http import HttpTtsBackend
 from .level import Level
+from .openai import OpenAiTtsBackend
 from .talk import Talk
 from .tone import ToneTtsBackend
 
@@ -74,6 +77,13 @@ class Speaker:
         self._usage = usage
         self._settings = config.model_dump_json(exclude={"backends": {"__all__": {"choices"}}})
         self._voices = voices
+        self.last_problem: str | None = None
+        self._notice: SpeechAudio | None = None
+        self.edge_first = bool(voices) and isinstance(next(iter(voices.values()))[1], EdgeTts)
+        self.cloud_enabled = any(isinstance(options, StreamingTts) for _, options in voices.values())
+        self.streaming_first = (
+            self.edge_first or bool(voices) and isinstance(next(iter(voices.values()))[1], StreamingTts)
+        )
         self._spoken = spoken
         self._peaks: defaultdict[str, deque[int]] = defaultdict(lambda: deque(maxlen=10))
         self._working: set[asyncio.Task[None]] = set()
@@ -83,6 +93,27 @@ class Speaker:
     @property
     def backends(self) -> list[str]:
         return list(self._voices)
+
+    async def close(self) -> None:
+        """切换或试听结束，已出声的请求先完成，之后释放 WebSocket 和 gRPC 连接。"""
+        if self._working:
+            await asyncio.gather(*list(self._working), return_exceptions=True)
+        for voice, options in self._voices.values():
+            if isinstance(options, StreamingTts):
+                await voice.close()
+
+    async def prepare_notice(self) -> None:
+        """提前准备一句固定提示，在线朗读不可用时也不必再次联网。"""
+        if self.edge_first and "zh" in next(iter(self._voices.values()))[1].languages:
+            notice = await self.say("这次语音播报不完整，请查看控制台。")
+            if notice:
+                await notice.done()
+                if not notice.cut:
+                    self._notice = notice
+
+    async def play_notice(self, sink: Sink) -> None:
+        if self._notice:
+            await self._append_cached(self._notice, sink)
 
     def chime(self) -> SpeechAudio:
         """设备执行成功时的短提示音，启动时已编好。"""
@@ -176,9 +207,11 @@ class Speaker:
     ) -> None:
         """超过 timeout_s 没有新的声音就算失败。已经出声的不能换来源重说，就停在那里。"""
         peaks = self._peaks[backend]
-        level = Level(self._config.peak_dbfs, peaks)
-        # 第一次用这个声音，不知道它有多响，整句合成完再出声
-        held: list[np.ndarray] | None = None if peaks else []
+        # 流式音源首句用保守峰值起步，防止首帧微弱底噪被放大。实际峰值只在成功后记录。
+        # 其他音源仍保留原来的整句校准。
+        fast_start = not peaks and isinstance(self._config.backends[backend], (EdgeTts, StreamingTts))
+        level = Level(self._config.peak_dbfs, (23200,) if fast_start else peaks)
+        held: list[np.ndarray] | None = None if peaks or fast_start else []
         started, first_sound, sounded, problem = time.monotonic(), None, False, "被取消"
         audio: SpeechAudio | None = None
         writer: OpusWriter | None = None
@@ -225,7 +258,8 @@ class Speaker:
             peaks.append(level.heard)
             problem = None
         except Exception as exc:  # 包括超时
-            problem = explain(exc)
+            problem = str(exc) if isinstance(exc, VoiceProblem) else explain(exc)
+            self.last_problem = problem
             event(log, logging.WARNING, "tts_failed", backend=backend, error=type(exc).__name__, cut=audio is not None)
         finally:
             self._usage.add(f"tts.{backend}", started, problem, None if problem else first_sound)
@@ -254,12 +288,20 @@ async def _encode(audio: SpeechAudio, writer: OpusWriter, pcm: np.ndarray) -> No
         await asyncio.sleep(0)
 
 
-def build(config: Tts, http: aiohttp.ClientSession, spoken: Spoken, usage: Usage) -> Speaker:
+def build(
+    config: Tts, http: aiohttp.ClientSession, spoken: Spoken, usage: Usage, assistant: Assistant | None = None
+) -> Speaker:
     voices: dict[str, tuple[TtsVoice, TtsBackend]] = {}
     for name in config.order:
         options = config.backends[name]
         if isinstance(options, EdgeTts):
-            voices[name] = (EdgeTtsBackend(options), options)
+            voices[name] = (EdgeTtsBackend(options, http), options)
+        elif isinstance(options, OpenAiTts):
+            if key := openai_key(assistant):
+                voices[name] = (OpenAiTtsBackend(options, http, key), options)
+        elif isinstance(options, GoogleTts):
+            if path := google_path():
+                voices[name] = (GoogleTtsBackend(options, path), options)
         elif isinstance(options, HttpTts):
             if options.url:
                 voices[name] = (HttpTtsBackend(options, http), options)

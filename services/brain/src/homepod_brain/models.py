@@ -273,6 +273,8 @@ class ReplyPlan:
     connector: str | None = None
     connector_attempts: list[dict[str, object]] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
+    voice_timing: dict[str, int] = field(default_factory=dict)
+    memory_stats: dict[str, int] = field(default_factory=dict)
     times: dict[str, int] = field(default_factory=dict)  # 上游报来的时刻，Unix 毫秒
 
     @property
